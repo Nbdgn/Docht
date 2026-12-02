@@ -14,6 +14,7 @@ import { IV_MS } from './library.js';
 import { CandleChart, fmtPrice, fmtPct } from './chart.js';
 import { loadLive, loadBundled, loadMarketCtx, loadFundingHistory, MAX_LEV_FALLBACK } from './data.js';
 import * as store from './store.js';
+import { MARKETS, COINS, marketOf, groupOf, feesOf, applyLiveMeta, usMarketOpen, GROUP_LABEL } from './markets.js';
 import { patternHistory, historyText, STANDARD_PLAN } from './history.js';
 import { initChat, refreshContext as refreshChat, micPermissionPage, __chatState } from './chat.js';
 
@@ -39,12 +40,12 @@ const kerzen = (n) => `${n} ${n === 1 ? 'Kerze' : 'Kerzen'}`;
 
 const prefs = store.prefs();
 const S = {
-  coin: ['BTC', 'ETH'].includes(prefs.coin) ? prefs.coin : 'BTC',
+  coin: COINS.includes(prefs.coin) ? prefs.coin : 'BTC',
   interval: IV_MS[prefs.interval] ? prefs.interval : '1h',
   view: 'live',
   live: null, closed: null, dets: [], sel: 0,
   lib: null, byId: null,
-  atlas: { family: 'all', dir: 'all', shown: 20 },
+  atlas: { family: 'all', dir: 'all', market: 'all', shown: 20 },
   practice: null, practiceMode: 'guess', mark: null,
 };
 
@@ -70,8 +71,9 @@ const outcomeOf = (snap) => computeOutcome(seriesOf(snap), snap);
 const histCache = new Map();
 function historyFor(det) {
   if (!S.lib || !det) return null;
-  const key = `${det.family}|${det.dir}|${det.state}`;
-  if (!histCache.has(key)) histCache.set(key, patternHistory(S.lib, seriesOf, det));
+  const coin = det.coin || S.coin;
+  const key = `${det.family}|${det.dir}|${det.state}|${groupOf(coin)}`;
+  if (!histCache.has(key)) histCache.set(key, patternHistory(S.lib, seriesOf, { ...det, coin }));
   return histCache.get(key);
 }
 const maxLevOf = (coin) => (S.market?.ctx && S.coin === coin && S.market.ctx.maxLeverage) || MAX_LEV_FALLBACK[coin] || 20;
@@ -117,7 +119,7 @@ async function refreshLive() {
   if (token !== loadToken) return;
   S.live = { ...res, err, coin: S.coin, interval: S.interval };
   S.market = { ctx, fundSeries: fhist || FUNDING[S.coin], fundLive: !!fhist };
-  if (ctx) store.recordOI(S.coin, ctx.openInterest, ctx.at);
+  if (ctx) { store.recordOI(S.coin, ctx.openInterest, ctx.at); applyLiveMeta(S.coin, ctx); }
   analyzeLive();
   renderLive();
   renderMatches();
@@ -224,12 +226,16 @@ function renderLive() {
   const last = cs[cs.length - 1];
   const ch = L.running ? last[4] / lastClosed[4] - 1 : lastClosed[4] / S.closed[S.closed.length - 2][4] - 1;
   $('#liveHead').innerHTML = `
-    <div class="ch-title"><b>${S.coin}</b><span class="muted">-USD Perp · ${S.interval}</span></div>
+    <div class="ch-title"><b>${marketOf(S.coin).name}</b><span class="muted"> ${marketOf(S.coin).dex ? 'XYZ-Perp' : '-USD Perp'} · ${S.interval}</span></div>
     <div class="ch-price"><b class="num">${fmtPrice(last[4])}</b><span class="num ${ch >= 0 ? 'pos' : 'neg'}">${fmtPct(ch, 2)}</span></div>`;
   const src = L.source === 'live'
     ? `<span class="dot live"></span>Hyperliquid · ${esc(contractName(S.coin))} · letzte geschlossene Kerze ${fmtDT.format(new Date(lastClosed[0]))}${L.running ? ' · rechte Kerze läuft noch (blass, zählt nicht)' : ''} · abgerufen ${fmtHM.format(new Date(L.fetchedAt))}`
     : `<span class="dot off"></span>Offline: mitgelieferte Hyperliquid-Daten (${esc(contractName(S.coin))}), Stand ${fmtDT.format(new Date(L.fetchedAt))}. Letzte Kerze ${fmtDT.format(new Date(lastClosed[0]))}. Live-API nicht erreichbar.`;
-  $('#liveSource').innerHTML = src;
+  const open = usMarketOpen();
+  const session = marketOf(S.coin).usSession
+    ? `<div class="session ${open ? 'open' : ''}">US-Börse ${open ? 'geöffnet' : 'geschlossen'} · reguläre Handelszeit Mo–Fr 15:30–22:00 Uhr (Berlin). Außerhalb davon und am Wochenende läuft der Perp weiter, aber mit deutlich weniger Umsatz.</div>`
+    : '';
+  $('#liveSource').innerHTML = src + session;
   renderPositioning();
   renderDetect();
 }
@@ -245,7 +251,8 @@ function renderPositioning() {
   const el = $('#livePos');
   const M = S.market, ctx = M.ctx;
   const ann = S.fundingNow;
-  const lab = fundingLabel(ann);
+  const baseAnn = annual(marketOf(S.coin).baseFunding);
+  const lab = fundingLabel(ann, baseAnn);
   const hourRate = ctx ? ctx.funding : null;
   const cost8h = ann != null ? POSITION_EUR * (ann / 100) / 365 / 3 : null;
   let oiHtml;
@@ -261,7 +268,7 @@ function renderPositioning() {
       <span class="pos-note ${lab.tone === 'warn' ? 'warn' : ''}">${lab.text}</span></span></div>
     <div class="pos-row" id="posOI"><span class="pos-k">Open Interest</span><span class="pos-v">${oiHtml}</span></div>
     <details class="pos-help"><summary>Was heißt das?</summary>
-      <p><b>Funding</b> ist eine kleine Gebühr, die Longs und Shorts sich stündlich gegenseitig zahlen. Positiv: Longs zahlen Shorts. Der Normalwert bei Hyperliquid liegt bei ${num(BASE_RATE * 100, 5)} %/h ≈ ${num(annual(BASE_RATE), 0)} % p. a. Erst deutlich darüber oder darunter zeigt es, dass eine Seite mehr zahlen muss als üblich.${cost8h != null ? ` Für dich: ${POSITION_EUR} € Position 8 Stunden halten kostet bzw. bringt aktuell ≈ ${eur(Math.abs(cost8h))}.` : ''}</p>
+      <p><b>Funding</b> ist eine kleine Gebühr, die Longs und Shorts sich stündlich gegenseitig zahlen. Positiv: Longs zahlen Shorts. Der Normalwert für ${marketOf(S.coin).name} liegt bei ${num(marketOf(S.coin).baseFunding * 100, 5)} %/h ≈ ${num(baseAnn, 1)} % p. a. Erst deutlich darüber oder darunter zeigt es, dass eine Seite mehr zahlen muss als üblich.${cost8h != null ? ` Für dich: ${POSITION_EUR} € Position 8 Stunden halten kostet bzw. bringt aktuell ≈ ${eur(Math.abs(cost8h))}.` : ''}</p>
       <p id="oiExplain"><b>Open Interest</b> ist die Zahl der offenen Kontrakte. Jeder Kontrakt hat eine Long- und eine Short-Seite – es gibt also immer gleich viele Long- wie Short-Positionen. Steigt das Open Interest, während der Kurs fällt, wurden mehr Kontrakte eröffnet. Aus Kurs und Open Interest allein lässt sich aber nicht ablesen, welche Seite die Bewegung angetrieben hat. Fällt das Open Interest, wurden Kontrakte geschlossen – freiwillig oder durch Liquidation. Hyperliquid liefert keine Historie, deshalb misst Docht die Veränderung selbst, solange die App offen ist.</p>
       <p class="muted">Beides beschreibt die Lage, es ist kein Kauf- oder Verkaufssignal.</p>
     </details>`;
@@ -365,7 +372,8 @@ function renderMatches() {
   const cur = currentForMatch();
   if (!cur) { el.innerHTML = ''; return; }
   if (!S.lib) { el.innerHTML = `<div class="section-h"><h3>Ähnliche Fälle</h3></div><div class="card note pulse">Fallsammlung wird aufgebaut …</div>`; return; }
-  const res = findMatches(cur, S.lib, { eligible: hasFuture });
+  // Vergleichsfälle nur aus derselben Marktgruppe (Krypto mit Krypto, S&P 500 mit S&P 500)
+  const res = findMatches(cur, S.lib, { eligible: (s) => hasFuture(s) && groupOf(s.coin) === groupOf(S.coin) });
   S.matches = res.picks;
   const head = `<div class="section-h"><h3>Ähnliche Fälle</h3><span class="muted small">${res.poolSize} Kandidaten gleicher Art</span></div>`;
   if (!res.picks.length) {
@@ -610,7 +618,7 @@ function outcomeHtml(s, o) {
     </div>
     <details class="plan"><summary>Regel-Plan zum Vergleich</summary>
       <div>Einstieg am Schluss, Stop knapp hinter dem Extrem (${fmtPct(-p.riskPct, 2)}), Ziel 2R: ${ruleHitText(p, o.bars)}.</div>
-      <div class="muted">Gebühren Market rein/raus ≈ ${num(FEE_ROUNDTRIP * 100, 2)} % = ${num(p.feeR, 2)} R${p.netR != null ? ` · netto ${num(p.netR, 2)} R` : ' · kein eindeutiges Ergebnis'}.</div>
+      <div class="muted">Gebühren Market rein/raus ≈ ${num(feesOf(s.coin).roundtrip * 100, 3)} % = ${num(p.feeR, 2)} R${p.netR != null ? ` · netto ${num(p.netR, 2)} R` : ' · kein eindeutiges Ergebnis'}.</div>
     </details>
   </div>`;
 }
@@ -638,7 +646,7 @@ function createPlanTester(env) {
   };
   const fx = () => store.fxRate();
   const money = (x, sign = true) => usd(x, sign) + (fx() ? ` <span class="muted">≈ ${eur(x / fx())}</span>` : '');
-  const plan = () => ({ side: st.side, entry: st.entry, stop: st.stop, target: st.target, margin: st.margin, lev: st.lev, maxLev: st.maxLev });
+  const plan = () => ({ coin: snap.coin, side: st.side, entry: st.entry, stop: st.stop, target: st.target, margin: st.margin, lev: st.lev, maxLev: st.maxLev });
   const key = () => JSON.stringify(plan());
 
   function html() {
@@ -680,7 +688,8 @@ function createPlanTester(env) {
     const p = plan();
     const errs = validatePlan(p);
     const type = st.entry ? entryType(p, close) : 'market';
-    const typeTxt = { market: `Market zum Schluss der Entscheidungskerze (Taker ${num(TAKER * 100, 3)} %)`, limit: `Limit-Order, wartet auf besseren Preis (Maker ${num(MAKER * 100, 3)} %)`, stop: `Stop-Order, wartet auf Ausbruch (Taker ${num(TAKER * 100, 3)} %)` }[type];
+    const F = feesOf(snap.coin);
+    const typeTxt = { market: `Market zum Schluss der Entscheidungskerze (Taker ${num(F.takerAll * 100, 3)} %)`, limit: `Limit-Order, wartet auf besseren Preis (Maker ${num(F.makerAll * 100, 3)} %)`, stop: `Stop-Order, wartet auf Ausbruch (Taker ${num(F.takerAll * 100, 3)} %)` }[type];
     const dirty = st.savedKey && st.savedKey !== key();
     const n = store.plansFor(snap.id).length;
     $('#planSave').textContent = dirty || !st.savedKey ? `Plan speichern (Versuch #${n + 1})` : 'Gespeichert';
@@ -697,7 +706,7 @@ function createPlanTester(env) {
       <span>Liquidation ≈</span><b class="num ${pv.stopBeyondLiq ? 'neg' : ''}">${fmtPrice(pv.liq)} <span class="muted">(geschätzt)</span></b>
     </div>
     ${pv.stopBeyondLiq ? '<div class="warn-box">Dein Stop liegt hinter der Liquidation – faktisch kein Stop. Hebel senken oder Stop näher setzen.</div>' : ''}
-    <p class="hint">Gebührensatz: Phantom-Builder ${num(FEES.builder * 100, 3)} % + Hyperliquid ${num(FEES.taker * 100, 3)} % (Taker) bzw. ${num(FEES.maker * 100, 3)} % (Maker) vom Positionswert, je Ein- und Ausstieg. Ausstiege als Market (Taker). Der Kontrakt notiert in USD und wird in USDC abgerechnet${fx() ? '; Euro mit deinem Kurs umgerechnet' : '; für Euro trage oben deinen Kurs ein'}.</p>
+    <p class="hint">Gebührensatz: Phantom-Builder ${num(F.builder * 100, 3)} %${F.builderAssumed ? ' (angenommen, für diesen Markt nicht dokumentiert)' : ''} + Hyperliquid ${num(F.taker * 100, 4)} % (Taker) bzw. ${num(F.maker * 100, 4)} % (Maker)${F.growthMode ? ', Growth Mode' : ''} vom Positionswert, je Ein- und Ausstieg. Ausstiege als Market (Taker). Der Kontrakt notiert in USD und wird in USDC abgerechnet${fx() ? '; Euro mit deinem Kurs umgerechnet' : '; für Euro trage oben deinen Kurs ein'}.</p>
     ${dirty ? '<p class="hint warn-t">Geändert – Speichern erzeugt einen neuen Versuch.</p>' : ''}`;
   }
 
@@ -893,7 +902,7 @@ function openCase(snap, { context = 'atlas', label = '' } = {}) {
   const tester = createPlanTester({ snap, candles: cs, i: snap.decisionAbs, from: CASE_PRE - 1, redraw: () => draw(), revealed: () => st.revealed });
   openSheet(sheetHeader(esc(label || 'Fall'), snap.id) + `
     <div class="card chart-card">
-      <div class="chart-head"><div class="ch-title"><b>${snap.coin}</b><span class="muted">-USD Perp · ${snap.interval} · ${fmtDT.format(new Date(snap.time))}</span></div><span class="badge ${snap.state === 'confirmed' ? 'ok-b' : 'warn-b'}">${STATE_LABEL[snap.state]}</span></div>
+      <div class="chart-head"><div class="ch-title"><b>${marketOf(snap.coin).name}</b><span class="muted"> · ${snap.interval} · ${fmtDT.format(new Date(snap.time))}</span></div><span class="badge ${snap.state === 'confirmed' ? 'ok-b' : 'warn-b'}">${STATE_LABEL[snap.state]}</span></div>
       <div class="chart-host case" id="caseChart"></div>
       <div class="source"><span class="dot off"></span>Hyperliquid · ${esc(contractName(snap.coin))} · echte historische Kerzen</div>
     </div>
@@ -942,9 +951,11 @@ function renderAtlas() {
   const A = S.atlas;
   const famBtns = [['all', 'Alle'], ['test', 'Test'], ['sweep', 'Sweep'], ['retest', 'Rücktest']];
   const dirBtns = [['all', 'Beide'], ['long', 'Long'], ['short', 'Short']];
-  const fam = (s) => (A.family === 'all' || s.family === A.family) && (A.dir === 'all' || s.dir === A.dir);
+  const mktBtns = [['all', 'Alle Märkte'], ['crypto', 'Krypto'], ['index', 'S&P 500']];
+  const fam = (s) => (A.family === 'all' || s.family === A.family) && (A.dir === 'all' || s.dir === A.dir) && (A.market === 'all' || groupOf(s.coin) === A.market);
   const rules = (A.family === 'all' ? Object.values(FAMILIES) : [FAMILIES[A.family]]);
   let html = `<div class="controls wrap">
+      <div class="seg" id="mktSeg">${mktBtns.map(([k, l]) => `<button data-k="${k}" class="${A.market === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="seg" id="famSeg">${famBtns.map(([k, l]) => `<button data-k="${k}" class="${A.family === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="seg" id="dirSeg">${dirBtns.map(([k, l]) => `<button data-k="${k}" class="${A.dir === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     </div>
@@ -980,6 +991,7 @@ function renderAtlas() {
   wireAtlas();
 }
 function wireAtlas() {
+  $$('#mktSeg button').forEach((b) => b.addEventListener('click', () => { S.atlas.market = b.dataset.k; S.atlas.shown = 20; renderAtlas(); }));
   $$('#famSeg button').forEach((b) => b.addEventListener('click', () => { S.atlas.family = b.dataset.k; S.atlas.shown = 20; renderAtlas(); }));
   $$('#dirSeg button').forEach((b) => b.addEventListener('click', () => { S.atlas.dir = b.dataset.k; S.atlas.shown = 20; renderAtlas(); }));
 }
@@ -1033,7 +1045,7 @@ function renderPractice() {
   const decided = log.filter((x) => x.guess !== 'unclear').length;
   el.innerHTML = `
     <div class="card chart-card">
-      <div class="chart-head"><div class="ch-title"><b>${s.coin}</b><span class="muted">-USD Perp · ${s.interval} · ${revealed ? fmtDT.format(new Date(s.time)) : 'Datum verdeckt'}</span></div>
+      <div class="chart-head"><div class="ch-title"><b>${marketOf(s.coin).name}</b><span class="muted"> · ${s.interval} · ${revealed ? fmtDT.format(new Date(s.time)) : 'Datum verdeckt'}</span></div>
       <span class="muted small">${log.length} geübt</span></div>
       <div class="chart-host case" id="practiceChart"></div>
     </div>
@@ -1125,7 +1137,7 @@ function renderMark() {
     : `<b>2.</b> Tippe auf die <b>erste Kerze</b>, bei deren Schluss du das Muster für bestätigt hältst – oder wähle „Noch keine Bestätigung“.`;
   el.innerHTML = `
     <div class="card chart-card">
-      <div class="chart-head"><div class="ch-title"><b>${s.coin}</b><span class="muted">-USD Perp · ${s.interval} · ${M.done ? fmtDT.format(new Date(M.cs[M.v][0])) : 'Datum verdeckt'}</span></div></div>
+      <div class="chart-head"><div class="ch-title"><b>${marketOf(s.coin).name}</b><span class="muted"> · ${s.interval} · ${M.done ? fmtDT.format(new Date(M.cs[M.v][0])) : 'Datum verdeckt'}</span></div></div>
       <div class="chart-host case" id="markChart"></div>
     </div>
     <div class="card">

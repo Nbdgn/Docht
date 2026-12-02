@@ -92,7 +92,7 @@ export async function fetchSources(query, { sources = SOURCES, timeoutMs = 9000 
     const snap = await loadSnapshot();
     if (snap) return fromSnapshot(snap, query, sources);
   }
-  const words = query.coin === 'ETH' ? '(ethereum OR ether)' : '(bitcoin OR btc)';
+  const words = query.coin === 'ETH' ? '(ethereum OR ether)' : query.coin === 'SP500' ? '("S&P 500" OR "stock market" OR "Wall Street")' : '(bitcoin OR btc)';
   const jobs = sources.map(async (src) => {
     const t0 = Date.now();
     try {

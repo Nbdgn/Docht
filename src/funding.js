@@ -31,8 +31,9 @@ export function fromHistory(rows) {
 }
 
 /** Einordnung für Anfänger – nur Beschreibung, kein Signal. */
-export function fundingLabel(ann) {
+export function fundingLabel(ann, baseAnn = annual(BASE_RATE)) {
   if (ann == null) return { text: 'keine Daten', tone: 'muted' };
+  ann = ann - baseAnn + annual(BASE_RATE); // auf den Normalwert des Markts beziehen
   if (ann >= 30) return { text: 'Longs zahlen deutlich mehr als üblich – viele sind long', tone: 'warn' };
   if (ann >= 15) return { text: 'Longs zahlen etwas mehr als üblich', tone: 'muted' };
   if (ann >= 5) return { text: 'Normalwert – keine Seite auffällig überfüllt', tone: 'muted' };

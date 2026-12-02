@@ -14,7 +14,7 @@ const pxTxt = (x) => x.toLocaleString('de-DE', { maximumFractionDigits: x >= 100
 const LOOKBACK = { news: 30 * 60_000, official: 60 * 60_000 };
 
 // ---------------------------------------------------------------- Relevanz
-const COIN_RE = { BTC: /\bbitcoin\b|\bbtc\b/i, ETH: /\bethereum\b|\bether\b|\beth\b/i };
+const COIN_RE = { BTC: /\bbitcoin\b|\bbtc\b/i, ETH: /\bethereum\b|\bether\b|\beth\b/i, SP500: /s&p ?500|\bspx\b|\bstocks?\b|wall street|equit(y|ies)|nasdaq|dow jones|stock market|treasury yields?/i };
 const CRYPTO_RE = /\bcrypto|\bkrypto|digital asset|stablecoin/i;
 const MACRO_RE = /\bfomc\b|\bfed\b|federal reserve|powell|interest rate|rate (cut|hike)|federal funds|inflation|\bcpi\b|consumer price|payrolls?|jobs report|tariff|treasury|\bsec\b|\betf\b|monetary policy/i;
 const FED_POLICY_RE = /monetary policy|fomc|federal funds|interest rate|statement|minutes|discount rate|economic projections/i;
@@ -33,7 +33,8 @@ export function relevance(item, coin) {
   const t = `${item.title} ${item.summary || ''}`;
   if (item.kind === 'official') return FED_POLICY_RE.test(item.title) ? 3 : 0;
   if (COIN_RE[coin]?.test(t)) return 3;
-  if (MACRO_RE.test(t)) return 2.5;   // Fed, Inflation, Zölle … betreffen den ganzen Markt
+  if (MACRO_RE.test(t)) return 2.5;
+  if (coin === 'SP500') return 0;    // reine Krypto-Themen bewegen den S&P 500 nicht   // Fed, Inflation, Zölle … betreffen den ganzen Markt
   if (CRYPTO_RE.test(t)) return 2;    // allgemeine Krypto-Themen: nur Umfeld, kein Auslöser
   return 0;
 }

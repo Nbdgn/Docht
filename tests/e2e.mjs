@@ -75,14 +75,26 @@ try {
 
   await step('BTC/ETH und 15m/1h/4h wechseln', async () => {
     await page.click('[data-coin="ETH"]');
-    await page.waitForFunction(() => document.querySelector('#liveHead')?.textContent.includes('ETH') && !document.body.dataset.loading);
+    await page.waitForFunction(() => document.querySelector('#liveHead')?.textContent.includes('Ethereum') && !document.body.dataset.loading);
     assert.match(await sourceText(page), /ETH-USD Perpetual/);
     await page.click('[data-coin="BTC"]');
     for (const iv of ['15m', '4h', '1h']) {
       await page.click(`[data-iv="${iv}"]`);
-      await page.waitForFunction((iv) => document.querySelector('#liveHead')?.textContent.includes('BTC') && document.querySelector('#liveHead')?.textContent.includes('· ' + iv) && !document.body.dataset.loading, iv);
+      await page.waitForFunction((iv) => document.querySelector('#liveHead')?.textContent.includes('Bitcoin') && document.querySelector('#liveHead')?.textContent.includes('· ' + iv) && !document.body.dataset.loading, iv);
       assert.ok(await page.$('#liveDetect .card'));
     }
+  });
+
+  await step('S&P 500 als dritter Markt: Chart, Quelle, US-Handelszeit, Funding', async () => {
+    await page.click('[data-coin="SP500"]');
+    await page.waitForFunction(() => document.querySelector('#liveHead')?.textContent.includes('S&P 500') && !document.body.dataset.loading);
+    assert.match(await sourceText(page), /S&P 500 Perpetual \(XYZ-Markt/);
+    assert.match(await sourceText(page), /US-Börse (geöffnet|geschlossen)/);
+    assert.match(await page.textContent('#posFunding'), /% p\. a\./);
+    assert.ok(await page.$('#liveDetect .card'));
+    await noHScroll(page, 'S&P 500');
+    await page.click('[data-coin="BTC"]');
+    await page.waitForFunction(() => document.querySelector('#liveHead')?.textContent.includes('Bitcoin') && !document.body.dataset.loading);
   });
 
   await step('Ohne Live-API: Offline-Daten mit Kennzeichnung', async () => {

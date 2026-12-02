@@ -102,7 +102,9 @@ export function parseMessage(text, { now = new Date() } = {}) {
   // --- Coin, Richtung, Status
   let coin = null;
   const hasBtc = /\b(btc|bitcoin|bitcoins)\b/.test(t), hasEth = /\b(eth|ether|ethereum)\b/.test(t);
-  if (hasBtc && !hasEth) coin = 'BTC'; else if (hasEth && !hasBtc) coin = 'ETH';
+  const hasSp = /\bs ?& ?p\b|\bs ?und ?p\b|\bsp ?500\b|\bs ?& ?p ?500\b|\bspx\b|\bspy\b|aktienindex|us-index|\bindex\b/.test(t);
+  const hits = [hasBtc && 'BTC', hasEth && 'ETH', hasSp && 'SP500'].filter(Boolean);
+  if (hits.length === 1) coin = hits[0];
   let dir = null;
   if (/\blong\b|\bgekauft\b|\bkauf(e|en)?\b/.test(t)) dir = 'long';
   if (/\bshort\b|\bleerverkauf/.test(t)) dir = dir ? null : 'short';

@@ -1,7 +1,8 @@
 // Historische Bilanz des Standardplans je Muster (Familie, Richtung, Zustand).
 // Wird zur Laufzeit aus dem mitgelieferten Datensatz berechnet – keine fest eingebauten Zahlen.
 // Dieselbe Funktion speist die Musterkarte und den Chat.
-import { computeOutcome, FEE_ROUNDTRIP, HORIZON } from './outcome.js';
+import { computeOutcome, HORIZON } from './outcome.js';
+import { groupOf, feesOf, GROUP_LABEL } from './markets.js';
 
 /**
  * snaps: Fallsammlung; candlesOf(snap) liefert die Kerzen der Serie.
@@ -14,10 +15,11 @@ import { computeOutcome, FEE_ROUNDTRIP, HORIZON } from './outcome.js';
  *   hitRate    target / (target + stop)   denom = target + stop
  *   avgNetR    Ø Netto-R nach Gebühren über target + stop + open (ohne ambiguous)
  */
-export function patternHistory(snaps, candlesOf, { family, dir, state }) {
-  const out = { family, dir, state, n: 0, incomplete: 0, target: 0, stop: 0, ambiguous: 0, open: 0, sumR: 0, nR: 0, from: Infinity, to: -Infinity, coins: new Set(), intervals: new Set() };
+export function patternHistory(snaps, candlesOf, { family, dir, state, coin = 'BTC' }) {
+  const group = groupOf(coin);
+  const out = { family, dir, state, group, groupLabel: GROUP_LABEL[group], n: 0, incomplete: 0, target: 0, stop: 0, ambiguous: 0, open: 0, sumR: 0, nR: 0, from: Infinity, to: -Infinity, coins: new Set(), intervals: new Set() };
   for (const s of snaps) {
-    if (s.family !== family || s.dir !== dir || s.state !== state) continue;
+    if (s.family !== family || s.dir !== dir || s.state !== state || groupOf(s.coin) !== group) continue;
     const o = computeOutcome(candlesOf(s), s);
     if (!o.complete) { out.incomplete++; continue; }
     out.n++;
@@ -36,7 +38,7 @@ export function patternHistory(snaps, candlesOf, { family, dir, state }) {
   out.coins = [...out.coins].sort();
   out.intervals = ['15m', '1h', '4h'].filter((x) => out.intervals.has(x));
   out.horizon = HORIZON;
-  out.fee = FEE_ROUNDTRIP;
+  out.fee = feesOf(coin).roundtrip;
   return out;
 }
 
@@ -44,7 +46,7 @@ export const STANDARD_PLAN = {
   entry: 'Einstieg zum Schlusskurs der Entscheidungskerze (Market).',
   stop: 'Stop 0,1 ATR hinter dem Extrem des Musters (tiefster Docht bei Long, höchster bei Short).',
   target: 'Ziel 2R: doppelter Stop-Abstand in Trade-Richtung.',
-  fees: `Gebühren ${(FEE_ROUNDTRIP * 100).toLocaleString('de-DE')} % des Positionswerts für Ein- und Ausstieg zusammen (Taker), umgerechnet in R.`,
+  fees: 'Gebühren für Ein- und Ausstieg zusammen (Taker) je nach Markt, umgerechnet in R.',
   window: `Beobachtung ${HORIZON} Kerzen nach der Entscheidung. Treffen Stop und Ziel dieselbe Kerze, ist die Reihenfolge unklar – solche Fälle zählen nicht mit.`,
 };
 
@@ -62,7 +64,7 @@ export function historyText(h) {
     empty: false,
     quote, avg, sign,
     line: `${quote} · ${avg} · ${h.n} Fälle`,
-    period: `${monthTxt(h.from)}–${monthTxt(h.to)} · ${h.coins.join(' + ')} · ${h.intervals.join(', ')}`,
+    period: `${monthTxt(h.from)}–${monthTxt(h.to)} · ${h.coins.join(' + ')} · ${h.intervals.join(', ')} · Gebühren ${(h.fee * 100).toLocaleString('de-DE', { maximumFractionDigits: 3 })} % hin und zurück`,
     split: `Entschieden ${h.denom} · offen nach ${h.horizon} Kerzen ${h.open} · uneindeutig ${h.ambiguous}${h.incomplete ? ` · am Datenende ohne volle ${h.horizon} Kerzen ${h.incomplete} (nicht gezählt)` : ''}`,
     sentence: h.avgNetR == null ? 'Zu wenige Fälle für eine Aussage.'
       : `Von ${h.denom} entschiedenen Fällen erreichte der Standardplan ${h.target}-mal zuerst das Ziel; über alle ${h.nR} gewerteten Fälle brachte ein Trade im Schnitt ${rTxt(h.avgNetR)} nach Gebühren.`,

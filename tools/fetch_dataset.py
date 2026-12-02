@@ -8,6 +8,9 @@ Es werden nur abgeschlossene Kerzen gespeichert (Schlusszeit T < Abrufzeit).
 import json, subprocess, time, pathlib, datetime as dt
 
 COINS = ["BTC", "ETH"]
+# Weitere Märkte (Name in Docht -> Name bei Hyperliquid). HIP-3-Märkte tragen den Präfix des Markts.
+EXTRA = {"SP500": "xyz:SP500"}
+CONTRACTS = {"BTC": "BTC-USD Perpetual (USDC)", "ETH": "ETH-USD Perpetual (USDC)", "SP500": "S&P 500 Perpetual (XYZ-Markt, HIP-3, USDC)"}
 INTERVALS = {"15m": 15 * 60_000, "1h": 3_600_000, "4h": 14_400_000}
 API = "https://api.hyperliquid.xyz/info"
 OUT = pathlib.Path(__file__).resolve().parent.parent / "data" / "dataset.js"
@@ -67,6 +70,31 @@ def main_funding_only():
     print("geschrieben:", OUT_FUNDING, OUT_FUNDING.stat().st_size // 1024, "KB")
 
 
+def add_market(name):
+    """Hängt einen Markt an den vorhandenen Datensatz an, ohne BTC/ETH zu verändern."""
+    import re
+    api = EXTRA[name]
+    txt = OUT.read_text()
+    data = json.loads(re.search(r"export const DATASET = (.*);\n", txt, re.S).group(1))
+    ftxt = OUT_FUNDING.read_text()
+    fund = json.loads(re.search(r"export const FUNDING = (.*);\n", ftxt, re.S).group(1))
+    now = int(time.time() * 1000)
+    for iv, ms in INTERVALS.items():
+        rows = fetch(api, iv, now - 5000 * ms, now)
+        closed = [r for r in rows if r["T"] < now]
+        candles = [[r["t"], num(r["o"]), num(r["h"]), num(r["l"]), num(r["c"]), num(r["v"])] for r in closed]
+        data["series"][f"{name}_{iv}"] = {"coin": name, "interval": iv, "candles": candles, "fetchedAt": now, "api": api}
+        print(name, iv, len(candles), dt.datetime.fromtimestamp(candles[0][0] / 1000, dt.UTC), "->", dt.datetime.fromtimestamp(candles[-1][0] / 1000, dt.UTC))
+        time.sleep(0.5)
+    data["meta"]["contracts"] = {**data["meta"].get("contracts", {}), name: CONTRACTS[name]}
+    start = min(c[0] for k, s in data["series"].items() if k.startswith(name + "_") for c in s["candles"][:1]) - 2 * 86_400_000
+    fund[name] = fetch_funding(api, start, now)
+    print(name, "Funding", len(fund[name]["rates"]), "Stunden")
+    OUT.write_text("// Automatisch erzeugt von tools/fetch_dataset.py – nicht von Hand ändern.\nexport const DATASET = " + json.dumps(data, separators=(",", ":")) + ";\n")
+    OUT_FUNDING.write_text("// Automatisch erzeugt von tools/fetch_dataset.py\nexport const FUNDING = " + json.dumps(fund, separators=(",", ":")) + ";\n")
+    print("geschrieben:", OUT.stat().st_size // 1024, "KB,", OUT_FUNDING.stat().st_size // 1024, "KB")
+
+
 def main():
     now = int(time.time() * 1000)
     series = {}
@@ -99,4 +127,9 @@ def main():
 
 if __name__ == "__main__":
     import sys
-    main_funding_only() if "--funding-only" in sys.argv else main()
+    if "--add" in sys.argv:
+        add_market(sys.argv[sys.argv.index("--add") + 1])
+    elif "--funding-only" in sys.argv:
+        main_funding_only()
+    else:
+        main()

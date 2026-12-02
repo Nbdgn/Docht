@@ -76,3 +76,10 @@ Berechtigungen: nur `sidePanel` und Zugriff auf `https://api.hyperliquid.xyz/*`.
   neben die App. Docht zeigt den Nachrichtenstand an; ist er älter als eine Bewegung, sagt Docht das.
 - Offline-Speicher per Service Worker (`sw.js`), nur über https aktiv.
 - Kurse kommen live direkt von Hyperliquid (CORS erlaubt). Diktat: Mikrofon der iPad-Tastatur oder Safari-Spracherkennung.
+
+## Neu in 0.7 – S&P 500
+- Dritter Markt: S&P 500 Perpetual (Hyperliquid, XYZ-Markt, HIP-3, API-Name `xyz:SP500`), seit 18.03.2026 handelbar.
+- Eigene Marktgruppe: Vergleichsfälle, historische Bilanz und kuratierte Beispiele getrennt von Krypto.
+- Gebühren laut offizieller Formel (Growth Mode): Hyperliquid 0,009 % Taker; Phantom-Gebühr 0,05 % angenommen.
+- Funding-Normalwert 0,000625 %/h; Hinweis auf US-Handelszeiten (15:30–22:00 Uhr Berlin).
+- Warum-Frage: Vergleich mit BTC, Aktienmarkt- und Makro-Meldungen statt Krypto-Meldungen.

@@ -3,6 +3,7 @@ import { latestMove, moveAround, changeBetween } from './moves.js';
 import { explainMove, extractClaim, hm, dmh, TIMING_TEXT } from './explain.js';
 import { fetchSources } from './news.js';
 import { loadRange } from './data.js';
+import { marketOf } from './markets.js';
 
 const IV = { '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': 3_600_000, '4h': 14_400_000 };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,7 +26,7 @@ async function news(coin, from, to, offline) {
  */
 export async function analyzeWhy(env, text, parsed, picked = null) {
   const coin = env.coin;
-  const other = coin === 'BTC' ? 'ETH' : 'BTC';
+  const other = marketOf(coin).compare;
   const claim = extractClaim(text);
   const meta = { coin, picked: !!picked };
   let c, ivMs, move, otherPct = null, cutoff = null, runningEnd = null;

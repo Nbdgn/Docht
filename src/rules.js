@@ -1,5 +1,5 @@
 // Persönliche Regeln, Positionsrechnung und Regelprüfung. Reine Funktionen, ohne DOM.
-import { TAKER } from './outcome.js';
+import { feesOf } from './markets.js';
 import { H as HI, L as LO, C } from './patterns.js';
 
 /** Vorschläge – erst nach deiner Auswahl gelten sie als „deine“ Regeln. */
@@ -52,6 +52,7 @@ export function positionCalc(p, current = null) {
   out.notional = notional;
   if (out.missing.length) return out;
   const sign = p.dir === 'long' ? 1 : -1;
+  const TAKER = feesOf(p.coin).takerAll;
   out.wrongSide = sign * (p.stop - p.entry) >= 0; // Stop auf der falschen Seite
   out.stopDist = Math.abs(p.stop - p.entry) / p.entry;
   out.priceRisk = notional * out.stopDist;

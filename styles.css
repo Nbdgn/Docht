@@ -430,3 +430,12 @@ body { min-width: 0; }
   .brand span { display: none; }
   main { padding: 8px 10px 28px; }
 }
+
+/* Märkte: Steuerleiste darf umbrechen; Hinweis zu US-Handelszeiten */
+.controls { flex-wrap: wrap; }
+.session { margin-top: 4px; font-size: 11px; color: var(--muted); padding-left: 13px; position: relative; }
+.session::before { content: ''; position: absolute; left: 0; top: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.session.open::before { background: var(--up); }
+
+.source { flex-wrap: wrap; }
+.session { flex-basis: 100%; margin-left: 13px; }

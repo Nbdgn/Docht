@@ -15,6 +15,7 @@ const FEEDS = {
 const GDELT = {
   BTC: '(bitcoin OR btc) sourcelang:english',
   ETH: '(ethereum OR ether) sourcelang:english',
+  SP500: '("S&P 500" OR "stock market" OR "Wall Street") sourcelang:english',
 };
 
 async function get(url, ms = 25000) {

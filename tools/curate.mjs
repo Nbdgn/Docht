@@ -17,6 +17,7 @@ import { DATASET } from '../data/dataset.js';
 import { FUNDING } from '../data/funding.js';
 import { buildLibrary, IV_MS } from '../src/library.js';
 import { computeOutcome } from '../src/outcome.js';
+import { groupOf } from '../src/markets.js';
 
 const lib = buildLibrary(DATASET, FUNDING);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -33,10 +34,10 @@ const ov = (a, b) => a[0] < b[1] && b[0] < a[1];
 const chosen = [];
 const out = [];
 
-for (const family of ['test', 'sweep', 'retest']) {
+for (const group of ['crypto', 'index']) for (const family of ['test', 'sweep', 'retest']) {
   for (const dir of ['long', 'short']) {
     const cands = lib.snaps
-      .filter((s) => s.family === family && s.dir === dir && s.state === 'confirmed' && s.interval !== '15m')
+      .filter((s) => groupOf(s.coin) === group && s.family === family && s.dir === dir && s.state === 'confirmed' && s.interval !== '15m')
       .map((s) => ({ s, o: computeOutcome(lib.series[s.seriesKey].candles, s), score: clean(s) }))
       .filter((x) => x.o.complete)
       .sort((a, b) => b.score - a.score);

@@ -6,6 +6,7 @@
 import { T, O, H as HI, L as LO, C, atr } from './patterns.js';
 
 import { HORIZON_BARS } from './constants.js';
+import { feesOf } from './markets.js';
 export const HORIZON = HORIZON_BARS;
 // Gebühren bei Phantom (Hyperliquid-Perps): Builder-Fee 0,05 % + Hyperliquid 0,045 % Taker / 0,015 % Maker
 export const FEES = { builder: 0.0005, taker: 0.00045, maker: 0.00015 };
@@ -17,7 +18,7 @@ export const FEE_ROUNDTRIP = 2 * TAKER;          // Market rein und raus: 0,19 %
  * Regel-Plan: Einstieg = Schluss der Entscheidungskerze, Stop hinter dem Extrem, Ziel = 2R.
  * Treffen Stop und Ziel dieselbe Kerze, ist die Reihenfolge unbekannt -> 'ambiguous', kein Ergebnis in R.
  */
-export function planResult(candles, i, side, stop, horizon = HORIZON) {
+export function planResult(candles, i, side, stop, horizon = HORIZON, fees = feesOf('BTC')) {
   const entry = candles[i][C];
   const sign = side === 'long' ? 1 : -1;
   const risk = Math.abs(entry - stop);
@@ -36,7 +37,7 @@ export function planResult(candles, i, side, stop, horizon = HORIZON) {
   const lastClose = candles[end][C];
   const openR = hit === 'none' ? (sign * (lastClose - entry)) / risk : null;
   const grossR = hit === 'target' ? 2 : hit === 'stop' ? -1 : openR;
-  const feeR = FEE_ROUNDTRIP / riskPct;
+  const feeR = fees.roundtrip / riskPct;
   return { entry, stop, target, riskPct, hit, hitBar, grossR, feeR, netR: grossR == null ? null : grossR - feeR };
 }
 
@@ -71,7 +72,7 @@ export function computeOutcome(candles, snap, horizon = HORIZON) {
   }
   const A = snap.atrAbs ?? atr(candles, i);
   const stop = snap.extreme - sign * 0.1 * A;
-  const plan = planResult(candles, i, snap.dir, stop, horizon);
+  const plan = planResult(candles, i, snap.dir, stop, horizon, feesOf(snap.coin));
   return {
     complete, bars: end - i,
     finalPct: (sign * (candles[end][C] - entry)) / entry,
@@ -109,9 +110,10 @@ export function entryType(p, close) {
 }
 
 /** Kosten- und Ergebnisvorschau vor dem Aufdecken (keine Kursdaten nach der Entscheidung). */
-export function planPreview(p, close) {
+export function planPreview(p, close, fees = feesOf(p.coin)) {
   const type = entryType(p, close);
-  const entryRate = type === 'limit' ? MAKER : TAKER;
+  const entryRate = type === 'limit' ? fees.makerAll : fees.takerAll;
+  const TAKER = fees.takerAll;
   const notional = p.margin * p.lev;
   const qty = notional / p.entry;
   const sign = p.side === 'long' ? 1 : -1;
@@ -145,7 +147,8 @@ function fundingCost(funding, side, qty, price, fromMs, toMs) {
  * Reihenfolge: erst prüfen, ob der Einstieg erreicht wurde, danach Stop/Ziel/Liquidation.
  * Lässt sich die Reihenfolge innerhalb einer Kerze nicht bestimmen -> exit 'ambiguous'.
  */
-export function simulatePlan(candles, i, p, { horizon = HORIZON, ivMs, funding = null } = {}) {
+export function simulatePlan(candles, i, p, { horizon = HORIZON, ivMs, funding = null, fees = feesOf(p.coin) } = {}) {
+  const TAKER = fees.takerAll, MAKER = fees.makerAll;
   const close = candles[i][C];
   const sign = p.side === 'long' ? 1 : -1;
   const type = entryType(p, close);

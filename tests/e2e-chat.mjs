@@ -186,7 +186,7 @@ try {
     await page.waitForFunction((n) => document.querySelectorAll('.msg.docht').length > n, n);
     assert.match(await lastAnswer(page), /Im Chart ist gerade BTC offen\. Meinst du ETH\?/);
     await page.click('.msg.docht:last-of-type [data-act="coin-switch"]');
-    await page.waitForFunction(() => document.querySelector('#liveHead').textContent.includes('ETH') && !document.body.dataset.loading);
+    await page.waitForFunction(() => document.querySelector('#liveHead').textContent.includes('Ethereum') && !document.body.dataset.loading);
     await page.waitForTimeout(1200);
     const pos = await page.evaluate(() => window.__docht.chat().pos);
     assert.equal(pos.coin, 'ETH'); assert.equal(pos.dir, 'short'); assert.equal(pos.entry, undefined, 'BTC-Einstieg nicht übernommen');

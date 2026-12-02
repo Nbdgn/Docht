@@ -30,14 +30,15 @@ test('Datensatz: echte Hyperliquid-Kerzen mit Herkunft, aufsteigend, ohne Lücke
   assert.ok(DATASET.meta.fetchedAt > 0);
   const ms = { '15m': 9e5, '1h': 36e5, '4h': 144e5 };
   for (const s of Object.values(DATASET.series)) {
-    assert.ok(s.candles.length > 4000, s.coin + s.interval);
+    // SP500-Perp gibt es erst seit 18.03.2026 -> kürzere 4h-Historie
+    assert.ok(s.candles.length > (s.coin === 'SP500' && s.interval === '4h' ? 1000 : 4000), s.coin + s.interval);
     for (let i = 1; i < s.candles.length; i++) {
       assert.equal(s.candles[i][0] - s.candles[i - 1][0], ms[s.interval]);
       const [, o, h, l, c] = s.candles[i];
       assert.ok(h >= Math.max(o, c) && l <= Math.min(o, c));
     }
     // nur abgeschlossene Kerzen
-    assert.ok(s.candles.at(-1)[0] + ms[s.interval] <= DATASET.meta.fetchedAt);
+    assert.ok(s.candles.at(-1)[0] + ms[s.interval] <= (s.fetchedAt ?? DATASET.meta.fetchedAt));
   }
 });
 
@@ -337,7 +338,7 @@ test('Historische Bilanz: reproduzierbar aus dem Datensatz, Nenner und Sonderfä
   assert.equal(h1.denom, h1.target + h1.stop);
   // unabhängige Nachrechnung
   let sum = 0, n = 0;
-  for (const s of lib.snaps.filter((x) => x.family === 'sweep' && x.dir === 'long' && x.state === 'confirmed')) {
+  for (const s of lib.snaps.filter((x) => x.family === 'sweep' && x.dir === 'long' && x.state === 'confirmed' && groupOf(x.coin) === 'crypto')) {
     const o = computeOutcome(of(s), s);
     if (o.complete && o.plan.netR != null) { sum += o.plan.netR; n++; }
   }
@@ -463,4 +464,38 @@ test('Web-App: Nachrichtenstand älter als der Beginn der Bewegung wird als „s
   assert.ok(explainMove(whyCtx({ news: withTrigger })).trigger);
   snap.results[0].fetchedAt = W.onsetTime() + 30 * MIN1; // Momentaufnahme nach dem Beginn
   assert.equal(explainMove(whyCtx({ news: snap })).status, 'checked');
+});
+
+// ---------- S&P 500 (XYZ-Markt) ----------
+import { feesOf, hip3Fees, groupOf, usMarketOpen, marketOf } from '../src/markets.js';
+
+test('SP500: Gebühren laut Hyperliquid-Formel (Growth Mode) plus angenommene Phantom-Gebühr', () => {
+  const f = hip3Fees(1, true);
+  assert.ok(Math.abs(f.taker - 0.00009) < 1e-12, 'Hyperliquid-Taker 0,009 %');
+  assert.ok(Math.abs(f.maker - 0.00003) < 1e-12);
+  assert.ok(Math.abs(feesOf('SP500').roundtrip - 2 * (0.0005 + 0.00009)) < 1e-12, '≈ 0,118 % hin und zurück');
+  assert.ok(Math.abs(feesOf('BTC').roundtrip - 0.0019) < 1e-12, 'Krypto unverändert 0,19 %');
+  assert.ok(Math.abs(hip3Fees(1, false).taker - 0.0009) < 1e-12, 'ohne Growth Mode 10× teurer');
+  const c = positionCalc({ coin: 'SP500', dir: 'long', entry: 7000, stop: 6930, margin: 5, lev: 20 });
+  assert.ok(Math.abs(c.feeTotal - 100 * 0.00059 - 100 * 0.99 * 0.00059) < 1e-9);
+});
+
+test('SP500: eigene Statistik, getrennt von Krypto', () => {
+  assert.equal(groupOf('SP500'), 'index'); assert.equal(groupOf('ETH'), 'crypto');
+  assert.equal(marketOf('SP500').api, 'xyz:SP500');
+  const sp = DATASET.series.SP500_1h.candles;
+  const snaps = buildSeriesSnaps('SP500', '1h', sp).concat(buildSeriesSnaps('BTC', '1h', BTC1h));
+  const of = (s) => (s.coin === 'SP500' ? sp : BTC1h);
+  const h = patternHistory(snaps, of, { family: 'sweep', dir: 'long', state: 'confirmed', coin: 'SP500' });
+  assert.ok(h.n > 0); assert.deepEqual(h.coins, ['SP500']);
+  const k = patternHistory(snaps, of, { family: 'sweep', dir: 'long', state: 'confirmed', coin: 'BTC' });
+  assert.deepEqual(k.coins, ['BTC']);
+});
+
+test('SP500: Chat erkennt den Index, US-Handelszeiten korrekt', () => {
+  for (const t of ['Prüf meinen S&P-Long', 'Warum fällt der S&P 500?', 'SPX long mit 5 Euro Margin', 'Wie läuft der Aktienindex?']) assert.equal(parseMessage(t).coin, 'SP500', t);
+  assert.equal(parseMessage('Prüf meinen BTC-Long').coin, 'BTC');
+  assert.equal(usMarketOpen(Date.parse('2026-12-02T15:00:00Z')), true, 'Mi 10:00 New York');
+  assert.equal(usMarketOpen(Date.parse('2026-12-02T13:00:00Z')), false, 'Mi 08:00 New York');
+  assert.equal(usMarketOpen(Date.parse('2026-12-05T16:00:00Z')), false, 'Samstag');
 });
