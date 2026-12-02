@@ -18,12 +18,15 @@ const COIN_RE = { BTC: /\bbitcoin\b|\bbtc\b/i, ETH: /\bethereum\b|\bether\b|\bet
 const CRYPTO_RE = /\bcrypto|\bkrypto|digital asset|stablecoin/i;
 const MACRO_RE = /\bfomc\b|\bfed\b|federal reserve|powell|interest rate|rate (cut|hike)|federal funds|inflation|\bcpi\b|consumer price|payrolls?|jobs report|tariff|treasury|\bsec\b|\betf\b|monetary policy/i;
 const FED_POLICY_RE = /monetary policy|fomc|federal funds|interest rate|statement|minutes|discount rate|economic projections/i;
+// BEA: BIP, Einkommen/PCE-Inflation, Handel – zur festen Uhrzeit veröffentlicht, bewegen Zinsen und Aktien
+const BEA_RE = /\bgdp\b|gross domestic product|personal income and outlays|\bpce\b|international trade|trade in goods and services|corporate profits/i;
+const OFFICIAL_RE = new RegExp(`${FED_POLICY_RE.source}|${BEA_RE.source}`, 'i');
 
 // Inhalt: marktbewegendes Ereignis („catalyst“) oder Bericht über Kursbewegungen („report“)?
 const CATALYST_RE = /\betfs?\b|inflows?|outflows?|\bsec\b|approv(es|ed|al)|\bbans?\b|regulat|lawsuit|\bsues?\b|court (rules|ruling|blocks)|\bhacked\b|exploit|drained|stolen|liquidat|tariff|\bfed\b|fomc|powell|rate (cut|hike)|interest rate|inflation|\bcpi\b|jobs report|payrolls?|strategic reserve|treasury|\bbuys?\b|bought|purchas|acquir|\bsells?\b|\bsold\b|whale|government|president|trump|congress|senate|executive order|blackrock|microstrategy|saylor|tether|bankrupt|halt|outage|delist|sanction/i;
 const PRICE_REPORT_RE = /\b(price|prices|bounces?|rebounds?|rall(y|ies|ied)|surges?|surged|jumps?|jumped|climbs?|soars?|slides?|slumps?|drops?|dropped|falls?|fell|tumbles?|plunges?|reclaims?|tops|hits \$|above \$|below \$|live updates|market (update|wrap)|technical analysis|price analysis|looks like a market)\b/i;
 export function contentClass(item) {
-  if (item.kind === 'official') return FED_POLICY_RE.test(item.title) ? 'catalyst' : 'other';
+  if (item.kind === 'official') return OFFICIAL_RE.test(item.title) ? 'catalyst' : 'other';
   if (PRICE_REPORT_RE.test(item.title)) return 'report';
   if (CATALYST_RE.test(item.title)) return 'catalyst'; // nur der Titel – Beiwörter im Text machen keinen Auslöser
   return 'other';
@@ -31,7 +34,7 @@ export function contentClass(item) {
 
 export function relevance(item, coin) {
   const t = `${item.title} ${item.summary || ''}`;
-  if (item.kind === 'official') return FED_POLICY_RE.test(item.title) ? 3 : 0;
+  if (item.kind === 'official') return OFFICIAL_RE.test(item.title) ? 3 : 0;
   if (COIN_RE[coin]?.test(t)) return 3;
   if (MACRO_RE.test(t)) return 2.5;
   if (coin === 'SP500') return 0;    // reine Krypto-Themen bewegen den S&P 500 nicht   // Fed, Inflation, Zölle … betreffen den ganzen Markt

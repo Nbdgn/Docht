@@ -8,6 +8,8 @@ mkdirSync(out, { recursive: true });
 const UA = 'Mozilla/5.0 (compatible; Docht-Feed/1.0; +https://github.com)';
 const FEEDS = {
   fed: 'https://www.federalreserve.gov/feeds/press_all.xml',
+  bea: 'https://apps.bea.gov/rss/rss.xml',
+  gnews_sp500: 'https://news.google.com/rss/search?q=%22S%26P%20500%22%20OR%20%22stock%20market%22%20OR%20%22Wall%20Street%22%20when%3A2d&hl=en-US&gl=US&ceid=US:en',
   coindesk: 'https://www.coindesk.com/arc/outboundfeeds/rss/',
   cointelegraph: 'https://cointelegraph.com/rss',
   decrypt: 'https://decrypt.co/feed',

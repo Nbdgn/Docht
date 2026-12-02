@@ -83,3 +83,4 @@ Berechtigungen: nur `sidePanel` und Zugriff auf `https://api.hyperliquid.xyz/*`.
 - Gebühren laut offizieller Formel (Growth Mode): Hyperliquid 0,009 % Taker; Phantom-Gebühr 0,05 % angenommen.
 - Funding-Normalwert 0,000625 %/h; Hinweis auf US-Handelszeiten (15:30–22:00 Uhr Berlin).
 - Warum-Frage: Vergleich mit BTC, Aktienmarkt- und Makro-Meldungen statt Krypto-Meldungen.
+- 0.7.1: Aktien-Nachrichten für den S&P 500 – Google News (Suche „S&P 500“, mit Originalquelle) und BEA (offizielle US-Wirtschaftsdaten: BIP, PCE-Inflation). Quellen werden je Markt abgefragt.

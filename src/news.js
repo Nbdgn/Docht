@@ -3,10 +3,13 @@
 // Manifest (host_permissions) den Zugriff. Auf einer normalen Webseite blockiert CORS diese Feeds.
 
 export const SOURCES = [
+  // coins: für welche Märkte die Quelle abgefragt wird (ohne Angabe: alle)
   { id: 'fed', name: 'Federal Reserve (Pressemitteilungen)', kind: 'official', type: 'rss', url: 'https://www.federalreserve.gov/feeds/press_all.xml', home: 'federalreserve.gov', eventIsPublication: true },
-  { id: 'coindesk', name: 'CoinDesk', kind: 'news', type: 'rss', url: 'https://www.coindesk.com/arc/outboundfeeds/rss/', home: 'coindesk.com' },
-  { id: 'cointelegraph', name: 'Cointelegraph', kind: 'news', type: 'rss', url: 'https://cointelegraph.com/rss', home: 'cointelegraph.com' },
-  { id: 'decrypt', name: 'Decrypt', kind: 'news', type: 'rss', url: 'https://decrypt.co/feed', home: 'decrypt.co' },
+  { id: 'bea', name: 'BEA (US-Wirtschaftsdaten, offiziell)', kind: 'official', type: 'rss', url: 'https://apps.bea.gov/rss/rss.xml', home: 'bea.gov', eventIsPublication: true },
+  { id: 'coindesk', name: 'CoinDesk', kind: 'news', type: 'rss', url: 'https://www.coindesk.com/arc/outboundfeeds/rss/', home: 'coindesk.com', coins: ['BTC', 'ETH'] },
+  { id: 'cointelegraph', name: 'Cointelegraph', kind: 'news', type: 'rss', url: 'https://cointelegraph.com/rss', home: 'cointelegraph.com', coins: ['BTC', 'ETH'] },
+  { id: 'decrypt', name: 'Decrypt', kind: 'news', type: 'rss', url: 'https://decrypt.co/feed', home: 'decrypt.co', coins: ['BTC', 'ETH'] },
+  { id: 'gnews_sp500', name: 'Google News (S&P 500)', kind: 'news', type: 'rss', url: 'https://news.google.com/rss/search?q=%22S%26P%20500%22%20OR%20%22stock%20market%22%20OR%20%22Wall%20Street%22%20when%3A2d&hl=en-US&gl=US&ceid=US:en', home: 'news.google.com', coins: ['SP500'], aggregator: true },
   { id: 'gdelt', name: 'GDELT (weltweite Nachrichtensuche)', kind: 'news', type: 'gdelt', url: 'https://api.gdeltproject.org/api/v2/doc/doc', home: 'gdeltproject.org' },
 ];
 
@@ -20,11 +23,16 @@ export function parseRss(text, src) {
   return nodes.map((n) => {
     const get = (sel) => n.getElementsByTagName(sel)[0]?.textContent?.trim() || '';
     const link = get('link') || n.getElementsByTagName('link')[0]?.getAttribute('href') || '';
+    const srcEl = n.getElementsByTagName('source')[0];
+    const publisher = src.aggregator && srcEl ? srcEl.textContent.trim() : null;
+    let domain = null;
+    try { domain = srcEl?.getAttribute('url') ? new URL(srcEl.getAttribute('url')).hostname.replace(/^www\./, '') : null; } catch { domain = null; }
     const date = get('pubDate') || get('dc:date') || get('updated') || get('published');
     const publishedAt = Date.parse(date);
     return {
-      source: src.id, sourceName: src.name, kind: src.kind,
-      title: strip(get('title')), summary: strip(get('description') || get('summary')).slice(0, 400),
+      source: src.id, sourceName: publisher ? `${publisher} (über Google News)` : src.name, kind: src.kind, domain: domain || undefined,
+      title: publisher ? strip(get('title')).replace(new RegExp(`\\s+-\\s+${publisher.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), '') : strip(get('title')),
+      summary: src.aggregator ? '' : strip(get('description') || get('summary')).slice(0, 400),
       url: link, publishedAt: Number.isFinite(publishedAt) ? publishedAt : null,
       eventAt: src.eventIsPublication && Number.isFinite(publishedAt) ? publishedAt : null,
       eventBasis: src.eventIsPublication ? 'offizielle Veröffentlichung' : null,
@@ -88,6 +96,7 @@ async function fromSnapshot(snap, query, sources) {
  * query: { coin, from, to } – nur für GDELT (Suchzeitraum).
  */
 export async function fetchSources(query, { sources = SOURCES, timeoutMs = 9000 } = {}) {
+  sources = sources.filter((s) => !s.coins || s.coins.includes(query.coin));
   if (!isExtension) {
     const snap = await loadSnapshot();
     if (snap) return fromSnapshot(snap, query, sources);

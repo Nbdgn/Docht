@@ -283,7 +283,7 @@ try {
       else await page.click('#markNone');
       await page.click('#markSolve');
       const fb = await page.textContent('#markFeedback');
-      assert.match(fb, /Gleiche Marke/);
+      assert.match(fb, /Gleiche Marke|andere plausible Marke|ATR von Dochts Marke/i, 'Docht erklärt die Marke (bei dicht liegenden Dochten kann der Tipp am Nachbardocht einrasten)');
       assert.match(fb, /(Bestätigung|bestätigt)/);
       assert.doesNotMatch(fb, /\bfalsch\b/);
       console.log('       ', (await page.textContent('#markFeedback h4')).trim());

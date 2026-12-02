@@ -20,7 +20,7 @@ async function step(name, fn) {
 
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 const rows = (c) => c.map((x) => ({ t: x[0], T: x[0] + 59_999, o: String(x[1]), h: String(x[2]), l: String(x[3]), c: String(x[4]), v: String(x[5]) }));
-const rss = (items) => `<?xml version="1.0"?><rss version="2.0"><channel><title>TESTQUELLE</title>${items.map((i) => `<item><title>${i.title}</title><link>${i.url}</link><description>${i.summary || ''}</description><pubDate>${new Date(i.publishedAt).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`;
+const rss = (items) => `<?xml version="1.0"?><rss version="2.0"><channel><title>TESTQUELLE</title>${items.map((i) => `<item><title>${i.title}${i.publisher ? ' - ' + i.publisher : ''}</title><link>${i.url}</link><description>${i.summary || ''}</description><pubDate>${new Date(i.publishedAt).toUTCString()}</pubDate>${i.publisher ? `<source url="https://${i.pubDomain}">${i.publisher}</source>` : ''}</item>`).join('')}</channel></rss>`;
 const OLD = { ...W.NEWS.unrelated, title: '[TESTDATEN] Ältere Meldung (Abdeckung)', url: 'https://example.test/old', publishedAt: W.T0 - 2 * 3_600_000 };
 
 /** Seite mit ersetzten Daten. feeds: {coindesk:[…], fed:[…], …} oder 'down' */
@@ -29,7 +29,7 @@ async function setup(browser, feeds, { offline = false } = {}) {
   await ctx.route('https://api.hyperliquid.xyz/**', async (r) => {
     const b = JSON.parse(r.request().postData() || '{}');
     if (b.type === 'candleSnapshot' && ['1m', '5m'].includes(b.req.interval)) {
-      const c = b.req.coin === 'BTC' ? W.candles1m() : W.candles1m({ move: 0.02, seed: 9, base: 1700 });
+      const c = b.req.coin === 'BTC' ? W.candles1m() : b.req.coin === 'xyz:SP500' ? W.candles1m({ move: 0.012, seed: 5, base: 7000 }) : W.candles1m({ move: 0.02, seed: 9, base: 1700 });
       return r.fulfill({ contentType: 'application/json', headers: CORS, body: JSON.stringify(rows(c)) });
     }
     return r.continue();
@@ -40,6 +40,8 @@ async function setup(browser, feeds, { offline = false } = {}) {
   await feedRoute('coindesk', 'https://www.coindesk.com/**');
   await feedRoute('cointelegraph', 'https://cointelegraph.com/**');
   await feedRoute('decrypt', 'https://decrypt.co/**');
+  await feedRoute('bea', 'https://apps.bea.gov/**');
+  await feedRoute('gnews', 'https://news.google.com/**');
   await ctx.route('https://api.gdeltproject.org/**', (r) => r.abort('timedout'));
   const p = await ctx.newPage();
   p.errors = []; p.on('pageerror', (e) => p.errors.push(e.message));
@@ -74,6 +76,21 @@ try {
     assert.match(a.html, /example\.test\/a/);
     assert.equal((await p.evaluate(() => window.__docht.chat().pos)).entry, undefined, 'Warum-Fragen ändern keine Positionsdaten');
     assert.deepEqual(p.errors, []);
+    await p.context().close();
+  });
+
+  await step('S&P 500: offizielle BEA-Daten vor dem Anstieg, Google-News-Bericht danach (TESTDATEN)', async () => {
+    const bea = { title: '[TESTDATEN] Personal Income and Outlays, November 2026', url: 'https://example.test/bea', publishedAt: W.onsetTime() - 8 * 60_000 };
+    const late = { title: '[TESTDATEN] Stocks climb as inflation cools', url: 'https://example.test/gn', publishedAt: W.onsetTime() + 25 * 60_000, publisher: 'Reuters', pubDomain: 'reuters.com' };
+    const p = await setup(browser, { bea: [bea], gnews: [late], coindesk: [W.NEWS.before] });
+    await p.click('[data-coin="SP500"]');
+    await p.waitForFunction(() => document.querySelector('#liveHead').textContent.includes('S&P') && !document.body.dataset.loading);
+    const a = await ask(p, 'Warum steigt der S&P 500 gerade?');
+    assert.match(a.text, /SP500 stieg ab \d\d:\d\d Uhr/);
+    assert.match(a.text, /Plausibler Auslöser: BEA \(US-Wirtschaftsdaten, offiziell\)/);
+    assert.match(a.text, /BTC im selben Zeitraum/);
+    assert.match(a.text, /Reuters \(über Google News\)/, 'Originalquelle aus Google News');
+    assert.doesNotMatch(a.text, /CoinDesk/, 'Krypto-Portale werden für den S&P 500 nicht abgefragt');
     await p.context().close();
   });
 
@@ -143,6 +160,8 @@ try {
     const p = await ctx.newPage();
     await p.goto(BASE); await p.waitForFunction(() => document.body.dataset.libReady === '1' && document.body.dataset.source);
     await p.click('[data-view="practice"]'); await p.waitForSelector('[data-g="hold"]');
+    // Krypto-Fall wählen (bei S&P-500-Fällen werden Krypto-Portale nicht abgefragt)
+    for (let k = 0; k < 40 && await p.evaluate(() => window.__docht.state.practice.snap.coin === 'SP500'); k++) { await p.click('#practiceNext'); await p.waitForSelector('[data-g="hold"]'); }
     const dec = await p.evaluate(() => { const s = window.__docht.state.practice.snap; const iv = { '15m': 9e5, '1h': 36e5, '4h': 144e5 }[s.interval]; return s.time + iv; });
     feed = [
       { title: '[TESTDATEN] Fed: FOMC statement before decision', url: 'https://example.test/pre', publishedAt: dec - 30 * 60_000 },
