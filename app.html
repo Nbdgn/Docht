@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Docht</title>
+  <link rel="icon" href="icons/icon-32.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="theme-color" content="#0e0e12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Docht">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="src/main.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="icons/logo.svg" alt="" width="22" height="22"><span>Docht</span></div>
+    <nav class="tabs" role="tablist" aria-label="Bereiche">
+      <button data-view="live" class="on">Chart</button>
+      <button data-view="atlas">Atlas</button>
+      <button data-view="practice">Üben</button>
+      <button data-view="saved">Gemerkt</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="view-live" class="view on">
+      <div class="controls">
+        <div class="seg" id="coinSeg"><button data-coin="BTC">BTC</button><button data-coin="ETH">ETH</button></div>
+        <div class="seg" id="ivSeg"><button data-iv="15m">15m</button><button data-iv="1h">1h</button><button data-iv="4h">4h</button></div>
+        <button class="icon-btn" id="refreshBtn" title="Neu laden" aria-label="Neu laden">
+          <svg viewBox="0 0 24 24" width="17" height="17"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4.5h-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <div class="card chart-card">
+        <div class="chart-head" id="liveHead"><div class="ch-title"><b>…</b></div></div>
+        <div class="pick-hint" id="pickHint" hidden>Tippe auf die Kerze, die du meinst <button class="chip-btn ghost" id="pickCancel" type="button">Abbrechen</button></div>
+        <div class="chart-host main" id="liveChart"></div>
+        <div class="source" id="liveSource">Lade Kerzen …</div>
+        <div class="posline" id="livePos"></div>
+      </div>
+      <div id="liveDetect"></div>
+      <div id="liveMatches"></div>
+      <p class="foot">Lernwerkzeug, keine Anlageberatung. Keine Wallet-Verbindung, kein Zugriff auf Guthaben oder Trades.</p>
+    </section>
+    <section id="view-atlas" class="view"></section>
+    <section id="view-practice" class="view"></section>
+    <section id="view-saved" class="view"></section>
+  </main>
+
+  <div id="sheet" class="sheet" hidden></div>
+  <div id="toast" class="toast" role="status"></div>
+</body>
+</html>

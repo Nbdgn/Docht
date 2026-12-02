@@ -1,0 +1,4 @@
+*.zip
+screenshots/
+node_modules/
+_site/

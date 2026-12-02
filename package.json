@@ -1,0 +1,13 @@
+{
+  "name": "docht",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "description": "Docht – visueller Musteratlas für BTC- und ETH-Perps (Chrome-Erweiterung)",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node --test tests/unit.test.mjs",
+    "e2e": "node tests/e2e.mjs && node tests/e2e-chat.mjs && node tests/e2e-why.mjs",
+    "data": "python3 tools/fetch_dataset.py && node tools/curate.mjs"
+  }
+}
