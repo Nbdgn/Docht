@@ -84,3 +84,10 @@ Berechtigungen: nur `sidePanel` und Zugriff auf `https://api.hyperliquid.xyz/*`.
 - Funding-Normalwert 0,000625 %/h; Hinweis auf US-Handelszeiten (15:30–22:00 Uhr Berlin).
 - Warum-Frage: Vergleich mit BTC, Aktienmarkt- und Makro-Meldungen statt Krypto-Meldungen.
 - 0.7.1: Aktien-Nachrichten für den S&P 500 – Google News (Suche „S&P 500“, mit Originalquelle) und BEA (offizielle US-Wirtschaftsdaten: BIP, PCE-Inflation). Quellen werden je Markt abgefragt.
+
+## Neu in 0.8 – wie Phantom: Euro, deutsche Zeit, LIVE
+
+- **Euro:** Preise werden standardmäßig in € angezeigt (Umschalter € / $ oben). Umgerechnet mit dem EUR/USD-Kurs von Hyperliquid (Markt `xyz:EUR`), alle 15 s aktualisiert. Intern rechnet Docht weiter in USD. Phantom nutzt evtl. eine andere Kursquelle – Abweichungen von wenigen Euro sind möglich.
+- **Preise eingeben:** Im Chat und im Plan-Test gelten Preise ohne Einheit in der Anzeigewährung. „Dollar“ oder „Euro“ hinter einer Zahl gilt für alle Preise der Nachricht.
+- **Deutsche Zeit:** Alle Uhrzeiten in Europe/Berlin, unabhängig von der Geräte-Einstellung.
+- **LIVE:** wie Phantom „LIVE“ – 1-Minuten-Kerzen der letzten 60 Minuten, Prozent = Veränderung in diesen 60 Minuten. Die Muster-Erkennung darunter läuft auf 15m-Kerzen weiter.

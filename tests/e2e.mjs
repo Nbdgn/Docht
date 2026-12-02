@@ -97,6 +97,34 @@ try {
     await page.waitForFunction(() => document.querySelector('#liveHead')?.textContent.includes('Bitcoin') && !document.body.dataset.loading);
   });
 
+  await step('LIVE wie Phantom: 1-Minuten-Kerzen, 60 min, Euro, deutsche Zeit', async () => {
+    const c = await browser.newContext({ viewport: { width: 400, height: 900 }, timezoneId: 'America/New_York' });
+    const p = await c.newPage();
+    await p.goto(BASE); await loaded(p);
+    await p.click('[data-iv="live"]');
+    await p.waitForFunction(() => document.querySelector('#liveHead')?.textContent.includes('LIVE') && !document.body.dataset.loading);
+    const head = (await p.textContent('#liveHead')).replace(/\s+/g, ' ');
+    assert.match(head, /60 min/);
+    const src = await sourceText(p);
+    assert.match(src, /LIVE wie in Phantom: 1-Minuten-Kerzen/);
+    assert.match(src, /Preise in € \(1 € = 1,\d{4} \$/);
+    const st = await p.evaluate(() => ({ n: window.__docht.state.dispView.cs.length - window.__docht.state.dispView.dispOff, iv: window.__docht.state.interval, dets: !!document.querySelector('#liveDetect .card') }));
+    assert.ok(st.n >= 55 && st.n <= 62, `Kerzen im LIVE-Chart: ${st.n}`);
+    assert.equal(st.iv, '15m', 'Muster-Erkennung läuft auf 15m weiter');
+    assert.ok(st.dets);
+    // Uhrzeit in deutscher Zeit, auch wenn das Gerät in New York steht
+    const berlin = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(new Date());
+    assert.ok(src.includes(berlin.slice(0, 2) + ':'), `Berliner Stunde ${berlin} fehlt in: ${src.slice(0, 160)}`);
+    // Währung umschalten: Preis in $ größer als in €
+    const eurPx = await p.evaluate(() => +document.querySelector('.ch-price b').textContent.replace(/\./g, '').replace(',', '.'));
+    await p.click('[data-ccy="USD"]');
+    const usdPx = await p.evaluate(() => +document.querySelector('.ch-price b').textContent.replace(/\./g, '').replace(',', '.'));
+    assert.ok(usdPx > eurPx * 1.02, `$ ${usdPx} vs € ${eurPx}`);
+    assert.match(await sourceText(p), /Preise in US-Dollar/);
+    await noHScroll(p, 'LIVE');
+    await c.close();
+  });
+
   await step('Ohne Live-API: Offline-Daten mit Kennzeichnung', async () => {
     const p2 = await ctx.newPage();
     await p2.route('https://api.hyperliquid.xyz/**', (r) => r.abort());

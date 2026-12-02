@@ -1,13 +1,16 @@
 // Leichter Canvas-Kerzenchart ohne Abhängigkeiten.
 // Kerze: [zeitMs, open, high, low, close, volumen]
 
+import { toDisp, fromDisp, TZ } from './fx.js';
+
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-const fmtTime = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const fmtDay = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit' });
-const fmtHour = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+const fmtTime = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtDay = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, day: '2-digit', month: '2-digit' });
+const fmtHour = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 
 export function fmtPrice(p) {
+  p = toDisp(p); // Anzeige in € oder $ (intern immer USD)
   const d = Math.abs(p) >= 1000 ? 0 : Math.abs(p) >= 100 ? 1 : 2;
   return p.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 }
@@ -110,7 +113,9 @@ export class CandleChart {
     if (!this.opts.compact) {
       ctx.font = '10.5px ' + css('--font-num');
       ctx.textBaseline = 'middle';
-      const ticks = niceTicks(lo, hi, Math.max(3, Math.floor(ph / 46)));
+      const nT = Math.max(3, Math.floor(ph / 46));
+      // Preisachse: runde Werte in der Anzeigewährung
+      const ticks = d.div || d.pct ? niceTicks(lo, hi, nT) : niceTicks(toDisp(lo), toDisp(hi), nT).map(fromDisp);
       for (const t of ticks) {
         const yy = Math.round(y(t)) + 0.5;
         ctx.strokeStyle = C.grid; ctx.lineWidth = 1;

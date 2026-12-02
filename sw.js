@@ -3,7 +3,7 @@
 const VERSION = 'docht-__BUILD__';
 const SHELL = ['app.html', 'styles.css', 'manifest.webmanifest', 'src/main.js', 'src/chat.js', 'src/chart.js', 'src/patterns.js',
   'src/library.js', 'src/match.js', 'src/outcome.js', 'src/history.js', 'src/rules.js', 'src/nlu.js', 'src/funding.js', 'src/data.js',
-  'src/store.js', 'src/worker.js', 'src/constants.js', 'src/moves.js', 'src/explain.js', 'src/news.js', 'src/why.js',
+  'src/store.js', 'src/worker.js', 'src/constants.js', 'src/moves.js', 'src/explain.js', 'src/news.js', 'src/why.js', 'src/markets.js', 'src/fx.js',
   'data/dataset.js', 'data/funding.js', 'data/curated.js', 'icons/logo.svg', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

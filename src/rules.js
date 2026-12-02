@@ -1,3 +1,4 @@
+import { toDisp, cur as dispCur, TZ } from './fx.js';
 // Persönliche Regeln, Positionsrechnung und Regelprüfung. Reine Funktionen, ohne DOM.
 import { feesOf } from './markets.js';
 import { H as HI, L as LO, C } from './patterns.js';
@@ -91,8 +92,8 @@ export function trend4h(candles4h, atTime = Infinity) {
 }
 
 const fmtE = (x, cur) => x.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (cur === 'USDC' ? ' USDC' : ' €');
-const fmtP = (x) => x.toLocaleString('de-DE', { maximumFractionDigits: x >= 1000 ? 0 : 2 });
-const fmtT = (ms) => new Date(ms).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtP = (x) => { x = toDisp(x); return x.toLocaleString('de-DE', { maximumFractionDigits: x >= 1000 ? 0 : 2 }); };
+const fmtT = (ms) => new Date(ms).toLocaleString('de-DE', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 /**
  * Prüft alle aktiven Regeln. Status: ok | fail | open | off.
@@ -154,7 +155,7 @@ export function evaluateRules(ctx) {
   else if (!(pos.stop > 0) || !(pos.entry > 0) || !pos.dir) add('liq', 'open', 'Dafür fehlen Einstieg und Stop.');
   else if (!(pos.liq > 0)) {
     const est = pos.lev > 0 && ctx.maxLev ? estimateLiq(pos.dir, pos.entry, pos.lev, ctx.maxLev) : null;
-    add('liq', 'open', `Liquidationspreis fehlt – lies ihn in Phantom ab und sag ihn mir.${est ? ` Grobe Schätzung bei ${pos.lev}×: ≈ ${fmtP(est)} $ (ersetzt nicht den echten Wert).` : ''}`, { estimate: est });
+    add('liq', 'open', `Liquidationspreis fehlt – lies ihn in Phantom ab und sag ihn mir.${est ? ` Grobe Schätzung bei ${pos.lev}×: ≈ ${fmtP(est)} ${dispCur()} (ersetzt nicht den echten Wert).` : ''}`, { estimate: est });
   } else {
     const sign = pos.dir === 'long' ? 1 : -1;
     const gap = sign * (pos.stop - pos.liq) / pos.entry * 100;

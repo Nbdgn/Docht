@@ -1,3 +1,4 @@
+import { toDisp, cur } from './fx.js';
 // Erklärt eine Kursbewegung anhand von Meldungen – reine Funktionen, ohne Netz und DOM.
 // Grundsätze: Ereigniszeit schlägt Veröffentlichungszeit; fehlt sie, bleibt die Zuordnung offen.
 // Zeitliche Nähe ist nie ein Beweis. Kopien derselben Meldung zählen als eine Quelle.
@@ -8,7 +9,7 @@ const dmhFmt = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, day: '2-digit', 
 export const hm = (ms) => hmFmt.format(new Date(ms));
 export const dmh = (ms) => dmhFmt.format(new Date(ms));
 const pctTxt = (x, d = 1) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x * 100).toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d }) + ' %';
-const pxTxt = (x) => x.toLocaleString('de-DE', { maximumFractionDigits: x >= 1000 ? 0 : 2 });
+const pxTxt = (x) => { x = toDisp(x); return x.toLocaleString('de-DE', { maximumFractionDigits: x >= 1000 ? 0 : 2 }); };
 
 // Als möglicher Auslöser zählt nur, was kurz vor dem Beginn kam
 const LOOKBACK = { news: 30 * 60_000, official: 60 * 60_000 };
@@ -155,9 +156,9 @@ export function explainMove(ctx) {
   const other = ctx.other && ctx.other.pct != null
     ? ` · ${ctx.other.coin} im selben Zeitraum ${pctTxt(ctx.other.pct)}${Math.sign(ctx.other.pct) === Math.sign(move.pct) && Math.abs(ctx.other.pct) >= Math.abs(move.pct) * 0.5 ? ' (zog mit)' : ' (lief kaum mit)'}`
     : '';
-  out.lines.move = `${coin} ${pctTxt(move.pct)} (${pxTxt(move.startPx)} → ${pxTxt(move.endPx)} $) von ${hm(move.start)} bis ${hm(move.end)} Uhr${running ? ' (läuft noch)' : ''}${move.volRatio ? ` · Volumen ${move.volRatio.toLocaleString('de-DE', { maximumFractionDigits: 1 })}× des Schnitts davor` : ''}${other}`;
-  out.timeline.push({ t: move.start, label: `Beginn der Bewegung (${move.dir === 'up' ? 'Tief' : 'Hoch'} ${pxTxt(move.startPx)} $)`, kind: 'move' });
-  out.timeline.push({ t: move.end, label: `${move.dir === 'up' ? 'Hoch' : 'Tief'} ${pxTxt(move.endPx)} $`, kind: 'move' });
+  out.lines.move = `${coin} ${pctTxt(move.pct)} (${pxTxt(move.startPx)} → ${pxTxt(move.endPx)} ${cur()}) von ${hm(move.start)} bis ${hm(move.end)} Uhr${running ? ' (läuft noch)' : ''}${move.volRatio ? ` · Volumen ${move.volRatio.toLocaleString('de-DE', { maximumFractionDigits: 1 })}× des Schnitts davor` : ''}${other}`;
+  out.timeline.push({ t: move.start, label: `Beginn der Bewegung (${move.dir === 'up' ? 'Tief' : 'Hoch'} ${pxTxt(move.startPx)} ${cur()})`, kind: 'move' });
+  out.timeline.push({ t: move.end, label: `${move.dir === 'up' ? 'Hoch' : 'Tief'} ${pxTxt(move.endPx)} ${cur()}`, kind: 'move' });
 
   // --- Meldungen zeitlich einordnen
   const classified = clusters.map((c) => ({ ...c, timing: timing(c, move), content: contentClass(c) }))

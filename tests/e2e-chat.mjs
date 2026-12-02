@@ -54,6 +54,8 @@ const MOCK_SR = () => {
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 400, height: 860 } });
 await ctx.addInitScript(MOCK_SR);
+// Diese Abläufe prüfen die Chat-Logik in Dollar; Euro-Anzeige hat einen eigenen Schritt unten
+await ctx.addInitScript(() => { if (!localStorage.getItem('docht.fx')) localStorage.setItem('docht.fx', JSON.stringify({ ccy: 'USD' })); });
 const page = await ctx.newPage();
 const errors = []; page.on('pageerror', (e) => errors.push(e.message));
 
@@ -212,6 +214,22 @@ try {
     const t = await say(p2, 'Hilfe');
     assert.match(t, /Das kann ich für dich tun/);
     await c2.close();
+  });
+  await step('Euro wie in Phantom: Preise ohne Einheit gelten als €, intern in USD umgerechnet', async () => {
+    const c3 = await browser.newContext({ viewport: { width: 400, height: 860 }, timezoneId: 'Europe/Berlin' });
+    const p3 = await c3.newPage();
+    await p3.goto(BASE); await ready(p3);
+    assert.match(await p3.textContent('#liveSource'), /Preise in € \(1 € = 1,\d{4} \$/);
+    const rate = await p3.evaluate(async () => (await import('./src/fx.js')).FX.rate);
+    await p3.click('#chatFab');
+    const t = await say(p3, 'Plane BTC-Long, Einstieg 55.000, Stop 54.450, 5 Euro Margin, 20er-Hebel.');
+    assert.match(t, /Einstieg 55\.000 € · Stop 54\.450 €/);
+    assert.match(t, /Stop-Abstand 1,00 %/);
+    const pos = await p3.evaluate(() => window.__docht.chat().pos);
+    assert.ok(Math.abs(pos.entry - 55000 * rate) < 1, `intern USD: ${pos.entry} vs ${55000 * rate}`);
+    const t2 = await say(p3, 'Stop 59.000 Dollar');
+    assert.match(t2, /Stop 54\.\d{3} €/, 'Dollar-Angabe wird in € angezeigt');
+    await c3.close();
   });
 } finally {
   await browser.close();

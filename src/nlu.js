@@ -70,13 +70,13 @@ export function parseMessage(text, { now = new Date() } = {}) {
   for (const m of t.matchAll(/\b(?:seit|um|ab|gegen)\s+\d{1,2}(?:[:.]\d{2})?\s*(?:uhr)?|\b\d{1,2}:\d{2}\b|\bvor\s+\d+\s*(?:minute|minuten|stunde|stunden|std)\b/g)) used.push([m.index, m.index + m[0].length]);
 
   // --- Werte mit Bezeichnung (Reihenfolge: spezifisch vor allgemein)
-  const liq = grab(t, new RegExp(String.raw`(?:liquidation\w*|liq\b|liquidiert)\D{0,22}?${N}`), used);
+  const liq = grab(t, new RegExp(String.raw`(?:liquidation\w*|liq\b|liquidiert)\D{0,22}?${N}${CUR}`), used);
   if (liq) v.liq = liq;
-  const stop = grab(t, new RegExp(String.raw`\b(?:stop|stopp|stop-?loss|sl)\b\D{0,22}?${N}`), used);
+  const stop = grab(t, new RegExp(String.raw`\b(?:stop|stopp|stop-?loss|sl)\b\D{0,22}?${N}${CUR}`), used);
   if (stop) v.stop = stop;
-  const target = grab(t, new RegExp(String.raw`\b(?:ziel|take[- ]?profit|tp|gewinnmitnahme|kursziel)\b\D{0,22}?${N}`), used);
+  const target = grab(t, new RegExp(String.raw`\b(?:ziel|take[- ]?profit|tp|gewinnmitnahme|kursziel)\b\D{0,22}?${N}${CUR}`), used);
   if (target) v.target = target;
-  const entry = grab(t, new RegExp(String.raw`\b(?:einstieg\w*|eingestiegen|entry|eröffnet|gekauft|eingekauft)\b\D{0,22}?${N}`), used)
+  const entry = grab(t, new RegExp(String.raw`\b(?:einstieg\w*|eingestiegen|entry|eröffnet|gekauft|eingekauft)\b\D{0,22}?${N}${CUR}`), used)
     || grab(t, new RegExp(String.raw`\b(?:bei|zu)\s+${N}${CUR}\s+(?:rein|eingestiegen|gekauft|eröffnet)`), used);
   if (entry) v.entry = entry;
   const lev = grab(t, new RegExp(String.raw`${N}\s*(?:er)?[- ]?(?:hebel|fach|x\b|mal hebel)`), used)

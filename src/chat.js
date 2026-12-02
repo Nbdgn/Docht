@@ -1,3 +1,4 @@
+import { FX, cur, fromDisp, TZ } from './fx.js';
 // Kompakter Chat unten im Seitenbereich: Text oder Diktat, Antworten aus geprüften Rechnungen.
 // Sprachverständnis: nlu.js (regelbasiert). Zahlen: rules.js, history.js. Keine externe KI.
 import { parseMessage, checkPrice } from './nlu.js';
@@ -17,7 +18,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const num = (x, d = 2) => x.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const money = (x, ccy = '€', sign = false) => (sign && x > 0 ? '+' : x < 0 ? '−' : '') + num(Math.abs(x)) + (ccy === 'USDC' ? ' USDC' : ' €');
 const pct = (x, d = 2) => (x > 0 ? '+' : x < 0 ? '−' : '') + num(Math.abs(x * 100), d) + ' %';
-const fmtT = (ms) => new Date(ms).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtT = (ms) => new Date(ms).toLocaleString('de-DE', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const kerzen = (n) => `${n} ${n === 1 ? 'Kerze' : 'Kerzen'}`;
 
 let api;          // vom Hauptmodul: Chart-Zustand und Hilfen
@@ -115,6 +116,18 @@ async function send(text, source) {
 // ------------------------------------------------------------------ Verstehen
 async function handle(text, source, { forceCoin = null } = {}) {
   const m = parseMessage(text);
+  // Preise nennt man in der Anzeigewährung (wie in Phantom) – intern rechnet Docht in USD
+  // Einheit: ausdrücklich „Dollar“/„Euro“ (gilt dann für alle Preise der Nachricht), sonst Anzeigewährung
+  for (const o of [m.values, m.variant]) {
+    if (!o) continue;
+    const PX = ['entry', 'stop', 'target', 'liq'];
+    const msgUnit = PX.map((k) => o[k]?.unit).find(Boolean);
+    for (const k of PX) {
+      if (!(o[k]?.value > 0)) continue;
+      const u = o[k].unit || msgUnit || '';
+      o[k].value = /usd|dollar/.test(u) ? o[k].value : /eur/.test(u) ? o[k].value * FX.rate : fromDisp(o[k].value);
+    }
+  }
   const ch = api.getChart();
 
   // „Warum bewegt sich der Kurs?“ – ändert nie die Positionsdaten; anderer Coin wird direkt analysiert
@@ -182,7 +195,7 @@ async function applyValues(m, coin, source) {
     if (!v[k]) continue;
     const chk = checkPrice(v[k].value, ref);
     if (!chk.ok) { bad.push({ k, value: v[k].value, suggestion: chk.suggestion }); continue; }
-    next[k] = v[k].value; changes.push(`${FIELD_LABEL[k]} ${fmtPrice(v[k].value)} $`);
+    next[k] = v[k].value; changes.push(`${FIELD_LABEL[k]} ${fmtPrice(v[k].value)} ${cur()}`);
   }
   if (v.margin) {
     next.margin = v.margin.value; next.notional = null;
@@ -202,8 +215,8 @@ async function applyValues(m, coin, source) {
     C.pendingFix = bad.filter((b) => b.suggestion);
     say(`<p><b>Das habe ich nicht übernommen:</b></p><ul>${bad.map((b) => b.k === 'lev'
       ? `<li>Hebel ${esc(b.value)}× – ${esc(b.note)}</li>`
-      : `<li>${FIELD_LABEL[b.k]} ${fmtPrice(b.value)} $ liegt weit vom aktuellen ${esc(next.coin || coin)}-Kurs (≈ ${fmtPrice(ref)} $) entfernt.${b.suggestion ? ` Meintest du <b>${fmtPrice(b.suggestion)} $</b>?` : ''}</li>`).join('')}</ul>
-      ${C.pendingFix.length ? `<div class="chips-row">${C.pendingFix.map((b, i) => `<button class="chip-btn" data-act="fix" data-i="${i}">${FIELD_LABEL[b.k]} ${fmtPrice(b.suggestion)} $ übernehmen</button>`).join('')}</div>` : ''}
+      : `<li>${FIELD_LABEL[b.k]} ${fmtPrice(b.value)} ${cur()} liegt weit vom aktuellen ${esc(next.coin || coin)}-Kurs (≈ ${fmtPrice(ref)} ${cur()}) entfernt.${b.suggestion ? ` Meintest du <b>${fmtPrice(b.suggestion)} ${cur()}</b>?` : ''}</li>`).join('')}</ul>
+      ${C.pendingFix.length ? `<div class="chips-row">${C.pendingFix.map((b, i) => `<button class="chip-btn" data-act="fix" data-i="${i}">${FIELD_LABEL[b.k]} ${fmtPrice(b.suggestion)} ${cur()} übernehmen</button>`).join('')}</div>` : ''}
       ${source === 'voice' ? '<p class="muted small">Bei Diktat verrutschen manchmal Tausenderpunkte. Prüfe die Zahl im Text.</p>' : ''}`);
   }
   if (!changes.length) return bad.length ? 'asked' : false;
@@ -240,7 +253,7 @@ function onLogClick(e) {
     const f = C.pendingFix?.[+b.dataset.i]; if (!f) return;
     C.undo.push(JSON.parse(JSON.stringify(C.pos)));
     C.pos[f.k] = f.suggestion; b.disabled = true;
-    say(`<p class="echo">Übernommen: ${FIELD_LABEL[f.k]} ${fmtPrice(f.suggestion)} $ <button class="chip-btn ghost" data-act="undo">Rückgängig</button></p>`);
+    say(`<p class="echo">Übernommen: ${FIELD_LABEL[f.k]} ${fmtPrice(f.suggestion)} ${cur()} <button class="chip-btn ghost" data-act="undo">Rückgängig</button></p>`);
     refreshContext();
   }
 }
@@ -339,7 +352,7 @@ function deviationNotes(det, pos) {
   if (pos.dir && pos.dir !== det.dir) out.push(`Das Muster ist ${det.dir === 'long' ? 'Long' : 'Short'}, deine Position ${pos.dir === 'long' ? 'Long' : 'Short'}.`);
   const stdEntry = ch.closed?.at(-1)?.[4];
   const stdStop = det.extreme - (det.dir === 'long' ? 1 : -1) * 0.1 * det.atr;
-  if (pos.status === 'open' && pos.entry) out.push(`Du bist bei ${fmtPrice(pos.entry)} $ eingestiegen, der Standardplan beim Schluss der Entscheidungskerze${stdEntry ? ` (${fmtPrice(stdEntry)} $)` : ''}.`);
+  if (pos.status === 'open' && pos.entry) out.push(`Du bist bei ${fmtPrice(pos.entry)} ${cur()} eingestiegen, der Standardplan beim Schluss der Entscheidungskerze${stdEntry ? ` (${fmtPrice(stdEntry)} ${cur()})` : ''}.`);
   if (pos.entry && pos.stop && stdEntry) {
     const mine = Math.abs(pos.stop - pos.entry) / pos.entry, std = Math.abs(stdStop - stdEntry) / stdEntry;
     if (Math.abs(mine - std) > 0.001) out.push(`Dein Stop-Abstand ${num(mine * 100)} %, Standard ${num(std * 100)} % (0,1 ATR hinter dem Extrem).`);
@@ -366,7 +379,7 @@ async function checkHtml(appliedNow) {
     reasons.push(`Stop-Abstand ${num(calc.stopDist * 100)} % → ${money(calc.priceRisk, ccy)} Kursrisiko + ${money(calc.feeTotal, ccy)} Gebühren (${num(calc.feeRate * 100)} % für Ein- und Ausstieg) = <b>${money(calc.lossAtStop, ccy)}</b> am Stop.`);
     const second = (v.fails || []).find((f) => f.id !== 'maxRisk') || null;
     if (second) reasons.push(esc(second.text));
-    else if (isOpen && calc.current) reasons.push(`Vom aktuellen Kurs ${fmtPrice(calc.current)} $ bis zum Stop: noch ${money(-calc.fromCurrentToStop, ccy, true)}${calc.unrealized > 0 ? ' (dein Buchgewinn geht dabei verloren)' : ''}.`);
+    else if (isOpen && calc.current) reasons.push(`Vom aktuellen Kurs ${fmtPrice(calc.current)} ${cur()} bis zum Stop: noch ${money(-calc.fromCurrentToStop, ccy, true)}${calc.unrealized > 0 ? ' (dein Buchgewinn geht dabei verloren)' : ''}.`);
     else if ((v.opens || []).length) reasons.push(`Offen: ${v.opens.map((o) => o.label).join(', ')}.`);
   }
   // nächste Prüfung
@@ -384,7 +397,7 @@ async function checkHtml(appliedNow) {
       <div><span class="muted">Seit Einstieg</span> <b>${pct(calc.sinceEntryPct)}</b> <span class="muted">(${money(calc.unrealized, ccy, true)})</span></div>
       <div><span class="muted">Gesamt am Stop ab Einstieg</span> <b class="neg">${money(-calc.lossAtStop, ccy, true)}</b> <span class="muted">inkl. Gebühren</span></div>
       <div><span class="muted">Zusätzlich ab jetzt bis Stop</span> <b>${money(-calc.fromCurrentToStop, ccy, true)}</b></div>
-      <div><span class="muted">Geplanter Ausstieg</span> Stop ${fmtPrice(pos.stop)} $${pos.target ? ` · Ziel ${fmtPrice(pos.target)} $` : ' · Ziel offen'}</div>
+      <div><span class="muted">Geplanter Ausstieg</span> Stop ${fmtPrice(pos.stop)} ${cur()}${pos.target ? ` · Ziel ${fmtPrice(pos.target)} ${cur()}` : ' · Ziel offen'}</div>
     </div>` : '';
 
   const quick = [];
@@ -450,10 +463,10 @@ async function whatIfHtml(variant) {
   const ref = await api.priceOf(base.coin || api.getChart().coin);
   for (const k of ['lev', 'stop', 'target', 'entry', 'margin']) {
     if (!variant[k]) continue;
-    if (['stop', 'target', 'entry'].includes(k) && !checkPrice(variant[k].value, ref).ok) return `<p>${FIELD_LABEL[k]} ${fmtPrice(variant[k].value)} $ wirkt unplausibel (Kurs ≈ ${fmtPrice(ref)} $). Bitte prüfe die Zahl.</p>`;
+    if (['stop', 'target', 'entry'].includes(k) && !checkPrice(variant[k].value, ref).ok) return `<p>${FIELD_LABEL[k]} ${fmtPrice(variant[k].value)} ${cur()} wirkt unplausibel (Kurs ≈ ${fmtPrice(ref)} ${cur()}). Bitte prüfe die Zahl.</p>`;
     vp[k] = variant[k].value;
     if (k === 'margin') vp.notional = null;
-    desc.push(`${FIELD_LABEL[k]} ${k === 'lev' ? variant[k].value + '×' : k === 'margin' ? money(variant[k].value, base.ccy) : fmtPrice(variant[k].value) + ' $'}`);
+    desc.push(`${FIELD_LABEL[k]} ${k === 'lev' ? variant[k].value + '×' : k === 'margin' ? money(variant[k].value, base.ccy) : fmtPrice(variant[k].value) + ' ' + cur()}`);
   }
   const a = positionCalc(base), b = positionCalc(vp);
   if (b.missing.length) return `<p>Für die Variante fehlt noch etwas: Nenn mir zuerst ${missingText(b.missing, 'acc')}.</p>`;
@@ -518,12 +531,12 @@ function ageHtml() {
   const iv = IV_MS[ch.interval];
   const tl = mergeEvents(d.eventsAbs).map((g) => `${g.kinds.map((k) => EVENT_LABEL[k]).join(' + ')} ${fmtT(ch.closed[g.idx][0])}`).join(' · ');
   const conf = d.confirmAbs != null
-    ? `Bestätigt mit dem Schluss der Kerze ${fmtT(ch.closed[d.confirmAbs][0])}–${new Date(ch.closed[d.confirmAbs][0] + iv).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}, also vor ${kerzen(lastI - d.confirmAbs)}.`
-    : `Noch nicht bestätigt – nötig ist ein Schluss ${d.dir === 'long' ? 'über' : 'unter'} ${fmtPrice(d.needPrice)} $.`;
+    ? `Bestätigt mit dem Schluss der Kerze ${fmtT(ch.closed[d.confirmAbs][0])}–${new Date(ch.closed[d.confirmAbs][0] + iv).toLocaleTimeString('de-DE', { timeZone: TZ, hour: '2-digit', minute: '2-digit' })}, also vor ${kerzen(lastI - d.confirmAbs)}.`
+    : `Noch nicht bestätigt – nötig ist ein Schluss ${d.dir === 'long' ? 'über' : 'unter'} ${fmtPrice(d.needPrice)} ${cur()}.`;
   return `<div class="ans">
     <p class="verdict open">${esc(patternTitle(d))} · ${esc(STATE_LABEL[d.state])}</p>
     <ul class="reasons">
-      <li>Marke: ${esc(li.name)} bei ${fmtPrice(d.level)} $, gebildet ${fmtT(ch.closed[d.absLevel][0])} – ${kerzen(d.eventsAbs[0].idx - d.absLevel)} vor dem ${esc(EVENT_LABEL[d.eventsAbs[0].kind])}.</li>
+      <li>Marke: ${esc(li.name)} bei ${fmtPrice(d.level)} ${cur()}, gebildet ${fmtT(ch.closed[d.absLevel][0])} – ${kerzen(d.eventsAbs[0].idx - d.absLevel)} vor dem ${esc(EVENT_LABEL[d.eventsAbs[0].kind])}.</li>
       <li>${esc(conf)}</li>
     </ul>
     <p class="muted small">${esc(tl)}</p>
@@ -540,7 +553,7 @@ function explainHtml(t) {
   const [nowName, thenName] = api.names({ ...det, coin: ch.coin }, p.snap);
   const s = api.compareSentences({ ...det, coin: ch.coin }, p.snap, nowName, thenName);
   return `<div class="ans">
-    <p class="verdict open">Fall ${Math.min(n, picks.length)}: ${esc(p.snap.coin)} · ${esc(p.snap.interval)} · ${new Date(p.snap.time).toLocaleDateString('de-DE')}</p>
+    <p class="verdict open">Fall ${Math.min(n, picks.length)}: ${esc(p.snap.coin)} · ${esc(p.snap.interval)} · ${new Date(p.snap.time).toLocaleDateString('de-DE', { timeZone: TZ })}</p>
     <ul class="reasons">${s.common ? `<li>Gleich: ${esc(s.common)}</li>` : ''}${s.diff ? `<li>Anders: ${esc(s.diff)}</li>` : ''}</ul>
     <p class="muted small">Formnähe ${p.closeness} misst nur Ähnlichkeit bis zur Entscheidung, keine Erfolgschance. Den Ausgang zeige ich hier nicht – deck ihn im Vergleich selbst auf.</p>
   </div>`;

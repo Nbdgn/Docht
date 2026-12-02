@@ -441,3 +441,5 @@ body { min-width: 0; }
 .session { flex-basis: 100%; margin-left: 13px; }
 
 .ch-since { font-size: 11px; margin-left: -4px; }
+.source .dot { flex: none; margin-top: 4px; }
+.src-txt { flex: 1 1 0; min-width: 0; }

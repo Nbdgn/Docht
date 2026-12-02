@@ -16,6 +16,7 @@ import { loadLive, loadBundled, loadMarketCtx, loadFundingHistory, MAX_LEV_FALLB
 import * as store from './store.js';
 import { MARKETS, COINS, marketOf, groupOf, feesOf, applyLiveMeta, usMarketOpen, GROUP_LABEL } from './markets.js';
 import { patternHistory, historyText, STANDARD_PLAN } from './history.js';
+import { FX, loadFx, setCcy, toDisp, fromDisp, cur, isEur, TZ } from './fx.js';
 import { initChat, refreshContext as refreshChat, micPermissionPage, __chatState } from './chat.js';
 
 const qs = new URLSearchParams(location.search);
@@ -28,10 +29,11 @@ const POSITION_EUR = 50;      // Beispielgröße für die Funding-Erklärung
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmtDT = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
-const fmtDM = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-const fmtD = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
-const fmtHM = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' });
+const fmtDT = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtDM = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtD = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, day: '2-digit', month: '2-digit', year: '2-digit' });
+const fmtHM = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+const fmtHMS = new Intl.DateTimeFormat('de-DE', { timeZone: TZ, hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const num = (x, d = 1) => x.toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
 const eur = (x) => x.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 const usd = (x, sign = false) => (sign && x > 0 ? '+' : '') + x.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USDC';
@@ -41,7 +43,9 @@ const kerzen = (n) => `${n} ${n === 1 ? 'Kerze' : 'Kerzen'}`;
 const prefs = store.prefs();
 const S = {
   coin: COINS.includes(prefs.coin) ? prefs.coin : 'BTC',
-  interval: IV_MS[prefs.interval] ? prefs.interval : '1h',
+  interval: IV_MS[prefs.interval] ? prefs.interval : prefs.interval === 'live' ? '15m' : '1h',
+  liveMode: prefs.interval === 'live', // LIVE wie Phantom: 1-Minuten-Kerzen der letzten 60 min
+  tick: null,
   view: 'live',
   live: null, closed: null, dets: [], sel: 0,
   lib: null, byId: null,
@@ -97,10 +101,27 @@ const liveChart = new CandleChart($('#liveChart'));
 
 function syncSeg() {
   $$('#coinSeg button').forEach((b) => b.classList.toggle('on', b.dataset.coin === S.coin));
-  $$('#ivSeg button').forEach((b) => b.classList.toggle('on', b.dataset.iv === S.interval));
+  $$('#ivSeg button').forEach((b) => b.classList.toggle('on', S.liveMode ? b.dataset.iv === 'live' : b.dataset.iv === S.interval));
+  $$('#ccySeg button').forEach((b) => b.classList.toggle('on', b.dataset.ccy === FX.ccy));
 }
 $$('#coinSeg button').forEach((b) => b.addEventListener('click', () => { if (S.coin === b.dataset.coin) return; S.coin = b.dataset.coin; store.setPrefs({ coin: S.coin }); syncSeg(); refreshLive(); }));
-$$('#ivSeg button').forEach((b) => b.addEventListener('click', () => { if (S.interval === b.dataset.iv) return; S.interval = b.dataset.iv; store.setPrefs({ interval: S.interval }); syncSeg(); refreshLive(); }));
+$$('#ivSeg button').forEach((b) => b.addEventListener('click', () => {
+  const iv = b.dataset.iv, live = iv === 'live';
+  if (live ? S.liveMode : !S.liveMode && S.interval === iv) return;
+  S.liveMode = live; S.interval = live ? '15m' : iv; S.tick = null;
+  store.setPrefs({ interval: iv }); syncSeg(); refreshLive();
+}));
+$$('#ccySeg button').forEach((b) => b.addEventListener('click', () => {
+  if (FX.ccy === b.dataset.ccy) return;
+  setCcy(b.dataset.ccy); syncSeg(); rerenderAll();
+}));
+function rerenderAll() {
+  if (S.live) renderLive();
+  renderMatches();
+  if (S.view === 'atlas') renderAtlas();
+  if (S.view === 'practice') renderPracticeView();
+  if (S.view === 'saved') renderSaved();
+}
 $('#refreshBtn').addEventListener('click', () => refreshLive());
 
 let loadToken = 0;
@@ -110,8 +131,9 @@ async function refreshLive() {
   $('#refreshBtn').classList.add('spin');
   let res = null, err = null, ctx = null, fhist = null;
   if (!FORCE_OFFLINE) {
-    const [a, b, c] = await Promise.allSettled([loadLive(S.coin, S.interval), loadMarketCtx(S.coin), loadFundingHistory(S.coin)]);
+    const [a, b, c, d] = await Promise.allSettled([loadLive(S.coin, S.interval), loadMarketCtx(S.coin), loadFundingHistory(S.coin), S.liveMode ? loadLive(S.coin, '1m', { bars: 100 }) : null, loadFx()]);
     if (a.status === 'fulfilled') res = a.value; else err = a.reason;
+    S.tick = d.status === 'fulfilled' && d.value ? { ...d.value, coin: S.coin } : null;
     if (b.status === 'fulfilled') ctx = b.value;
     if (c.status === 'fulfilled') fhist = fromHistory(c.value);
   } else err = new Error('Offline-Modus (?offline)');
@@ -189,15 +211,19 @@ function needText(d) {
   return `${ext} der Rücktest-Kerze`;
 }
 
+const LIVE_MIN = 60; // Phantom „LIVE“: letzte 60 Minuten in 1-Minuten-Kerzen
 function renderLive() {
-  const L = S.live, cs = L.candles;
-  const dispOff = Math.max(0, cs.length - DISPLAY);
+  const L = S.live;
+  const LV = S.liveMode && S.tick && S.tick.coin === S.coin;
+  const cs = LV ? S.tick.candles : L.candles;
+  const dispOff = LV ? Math.max(0, cs.findIndex((c) => c[0] >= cs[cs.length - 1][0] - LIVE_MIN * 60_000)) : Math.max(0, cs.length - DISPLAY);
   const disp = cs.slice(dispOff);
+  S.dispView = { cs, dispOff, ivMs: LV ? 60_000 : IV_MS[S.interval] };
   const lastClosed = S.closed[S.closed.length - 1];
   const levels = [], marks = [], highlights = [];
-  const det = S.dets[S.sel];
+  const det = LV ? null : S.dets[S.sel];
   const wk = weekLevels(S.closed);
-  if (det) {
+  if (LV) { /* LIVE: nur Kurs, Marken gehören zu den 15m-Kerzen unten */ } else if (det) {
     const li = levelInfo(det, S.closed);
     levels.push({ price: det.level, label: `${li.name} ${fmtPrice(det.level)}`, fromIdx: Math.max(0, det.absLevel - dispOff), width: 1.5 });
     marks.push(...eventMarks(det.eventsAbs, dispOff, det.dir));
@@ -207,12 +233,12 @@ function renderLive() {
     for (const m of S.missing) if (m.level != null) levels.push({ price: m.level, label: m.side === 'long' ? 'nächstes Tief' : 'nächstes Hoch', fromIdx: Math.max(0, m.abs - dispOff) });
   }
   // 7-Tage-Marken nur zeichnen, wenn sie nicht identisch mit der Mustermarke sind
-  if (!det || Math.abs(wk.lo - det.level) > 1e-9) levels.push({ price: wk.lo, label: '7-Tage-Tief', color: '--muted', below: true });
-  if (!det || Math.abs(wk.hi - det.level) > 1e-9) levels.push({ price: wk.hi, label: '7-Tage-Hoch', color: '--muted' });
+  if (!LV && (!det || Math.abs(wk.lo - det.level) > 1e-9)) levels.push({ price: wk.lo, label: '7-Tage-Tief', color: '--muted', below: true });
+  if (!LV && (!det || Math.abs(wk.hi - det.level) > 1e-9)) levels.push({ price: wk.hi, label: '7-Tage-Hoch', color: '--muted' });
   // vom Chat erklärte Bewegung bzw. angetippte Kerze markieren
   let shade = null;
   if (S.whyMark) {
-    const iv = IV_MS[S.interval];
+    const iv = S.dispView.ivMs;
     const idxOf = (t) => disp.findIndex((c) => t >= c[0] && t < c[0] + iv);
     if (S.whyMark.start) {
       const a = idxOf(S.whyMark.start), b = idxOf(S.whyMark.end - 1);
@@ -221,24 +247,28 @@ function renderLive() {
     const p = S.whyMark.picked != null ? idxOf(S.whyMark.picked) : -1;
     if (p >= 0) highlights.push({ idx: p, color: '--user-shade' });
   }
-  liveChart.set({ candles: disp, slots: disp.length + 4, levels, marks, highlights, shade, running: L.running });
+  liveChart.set({ candles: disp, slots: disp.length + (LV ? 2 : 4), levels, marks, highlights, shade, running: LV ? S.tick.running : L.running });
 
   const last = cs[cs.length - 1];
-  const ch = L.running ? last[4] / lastClosed[4] - 1 : lastClosed[4] / S.closed[S.closed.length - 2][4] - 1;
+  // Prozent: LIVE = Veränderung der letzten 60 min (wie Phantom), sonst seit Beginn der aktuellen Kerze
+  const ch = LV ? last[4] / disp[0][1] - 1 : L.running ? last[4] / lastClosed[4] - 1 : lastClosed[4] / S.closed[S.closed.length - 2][4] - 1;
   const ivMsL = IV_MS[S.interval];
-  // Prozent bezieht sich auf den Schluss der vorherigen Kerze = Beginn der aktuellen
-  const chSince = fmtHM.format(new Date(L.running ? last[0] : lastClosed[0]));
+  const chSince = fmtHM.format(new Date(LV ? disp[0][0] : L.running ? last[0] : lastClosed[0]));
+  const fxNote = isEur() ? ` · Preise in € (1 € = ${num(FX.rate, 4)} $, EUR/USD von Hyperliquid${FX.live ? '' : ', zuletzt gespeichert'})` : ' · Preise in US-Dollar';
   $('#liveHead').innerHTML = `
-    <div class="ch-title"><b>${marketOf(S.coin).name}</b><span class="muted"> ${marketOf(S.coin).dex ? 'XYZ-Perp' : '-USD Perp'} · ${S.interval}</span></div>
-    <div class="ch-price"><b class="num">${fmtPrice(last[4])}</b><span class="num ${ch >= 0 ? 'pos' : 'neg'}" title="Veränderung seit ${chSince}">${fmtPct(ch, 2)}</span><span class="muted ch-since">seit ${chSince}</span></div>`;
-  const src = L.source === 'live'
-    ? `<span class="dot live"></span>Hyperliquid · ${esc(contractName(S.coin))} · letzte geschlossene Kerze ${fmtDT.format(new Date(lastClosed[0]))}–${fmtHM.format(new Date(lastClosed[0] + ivMsL))} Uhr${L.running ? ` · laufende Kerze seit ${fmtHM.format(new Date(last[0]))} Uhr (blass, zählt nicht)` : ''} · abgerufen ${fmtHM.format(new Date(L.fetchedAt))}`
-    : `<span class="dot off"></span>Offline: mitgelieferte Hyperliquid-Daten (${esc(contractName(S.coin))}), Stand ${fmtDT.format(new Date(L.fetchedAt))}. Letzte Kerze ${fmtDT.format(new Date(lastClosed[0]))}–${fmtHM.format(new Date(lastClosed[0] + ivMsL))} Uhr. Live-API nicht erreichbar.`;
+    <div class="ch-title"><b>${marketOf(S.coin).name}</b><span class="muted"> ${marketOf(S.coin).dex ? 'XYZ-Perp' : '-USD Perp'} · ${LV ? 'LIVE' : S.interval}</span></div>
+    <div class="ch-price"><b class="num">${fmtPrice(last[4])}</b><span class="num ${ch >= 0 ? 'pos' : 'neg'}" title="Veränderung seit ${chSince}">${fmtPct(ch, 2)}</span><span class="muted ch-since">${LV ? '60 min' : 'seit ' + chSince}</span></div>`;
+  const src = LV
+    ? `<span class="dot live"></span>LIVE wie in Phantom: 1-Minuten-Kerzen, Prozent = Veränderung der letzten 60 Minuten (seit ${chSince} Uhr) · abgerufen ${fmtHMS.format(new Date(S.tick.fetchedAt))} Uhr${fxNote}. Muster-Erkennung unten: 15m-Kerzen, letzte geschlossene ${fmtHM.format(new Date(lastClosed[0]))}–${fmtHM.format(new Date(lastClosed[0] + ivMsL))} Uhr.`
+    : L.source === 'live'
+    ? `<span class="dot live"></span>${S.liveMode ? 'LIVE gerade nicht erreichbar – zeige 15m. ' : ''}Hyperliquid · ${esc(contractName(S.coin))} · letzte geschlossene Kerze ${fmtDT.format(new Date(lastClosed[0]))}–${fmtHM.format(new Date(lastClosed[0] + ivMsL))} Uhr${L.running ? ` · laufende Kerze seit ${fmtHM.format(new Date(last[0]))} Uhr (blass, zählt nicht)` : ''} · abgerufen ${fmtHM.format(new Date(L.fetchedAt))}${fxNote}`
+    : `<span class="dot off"></span>Offline: mitgelieferte Hyperliquid-Daten (${esc(contractName(S.coin))}), Stand ${fmtDT.format(new Date(L.fetchedAt))}. Letzte Kerze ${fmtDT.format(new Date(lastClosed[0]))}–${fmtHM.format(new Date(lastClosed[0] + ivMsL))} Uhr. Live-API nicht erreichbar.${fxNote}`;
   const open = usMarketOpen();
   const session = marketOf(S.coin).usSession
     ? `<div class="session ${open ? 'open' : ''}">US-Börse ${open ? 'geöffnet' : 'geschlossen'} · reguläre Handelszeit Mo–Fr 15:30–22:00 Uhr (Berlin). Außerhalb davon und am Wochenende läuft der Perp weiter, aber mit deutlich weniger Umsatz.</div>`
     : '';
-  $('#liveSource').innerHTML = src + session;
+  // Punkt und Text nebeneinander, Hinweis zur US-Börse darunter
+  $('#liveSource').innerHTML = src.replace(/^(<span class="dot [^"]*"><\/span>)/, '$1<span class="src-txt">') + '</span>' + session;
   renderPositioning();
   renderDetect();
 }
@@ -261,7 +291,7 @@ function renderPositioning() {
   let oiHtml;
   if (ctx) {
     const ch = store.oiChange(S.coin, ctx.openInterest);
-    oiHtml = `<b class="num">${compact(ctx.openInterest)} ${S.coin}</b> <span class="muted">≈ ${compact(ctx.openInterest * ctx.markPx)} $ · ${ch
+    oiHtml = `<b class="num">${compact(ctx.openInterest)} ${S.coin}</b> <span class="muted">≈ ${compact(toDisp(ctx.openInterest * ctx.markPx))} ${cur()} · ${ch
       ? `<span class="${ch.pct >= 0 ? 'pos' : 'neg'}">${fmtPct(ch.pct)}</span> seit ${fmtDT.format(new Date(ch.since))}`
       : 'Veränderung: wird ab jetzt lokal aufgezeichnet'}</span>`;
   } else oiHtml = `<span class="muted">nur live verfügbar</span>`;
@@ -634,7 +664,7 @@ function parseNum(v) {
   else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
   return Number(t);
 }
-const inputPrice = (p) => (p >= 1000 ? Math.round(p * 10) / 10 : Math.round(p * 100) / 100).toLocaleString('de-DE', { useGrouping: false, maximumFractionDigits: 2 });
+const inputPrice = (p) => (p = toDisp(p), p >= 1000 ? Math.round(p * 10) / 10 : Math.round(p * 100) / 100).toLocaleString('de-DE', { useGrouping: false, maximumFractionDigits: 2 });
 
 /**
  * Plan-Tester für einen historischen Fall.
@@ -661,9 +691,9 @@ function createPlanTester(env) {
         </div>
         <p class="hint">Tippe in den Damals-Chart, um den markierten Preis zu setzen – oder gib ihn unten ein.</p>
         <div class="pgrid">
-          <label>Einstieg<input id="pEntry" inputmode="decimal"></label>
-          <label>Stop<input id="pStop" inputmode="decimal" placeholder="Preis"></label>
-          <label>Take-Profit<input id="pTarget" inputmode="decimal" placeholder="Preis"></label>
+          <label>Einstieg (${cur()})<input id="pEntry" inputmode="decimal"></label>
+          <label>Stop (${cur()})<input id="pStop" inputmode="decimal" placeholder="Preis"></label>
+          <label>Take-Profit (${cur()})<input id="pTarget" inputmode="decimal" placeholder="Preis"></label>
           <label>Margin (USDC)<input id="pMargin" inputmode="decimal"></label>
           <label>Hebel (max. ${st.maxLev}×)<input id="pLev" inputmode="decimal"></label>
           <label>1 € = … USDC<input id="pFx" inputmode="decimal" placeholder="optional"></label>
@@ -780,7 +810,8 @@ function createPlanTester(env) {
     $$('#pSide button').forEach((b) => b.addEventListener('click', () => { st.side = b.dataset.k; syncInputs(); update(); }));
     $$('#pTap button').forEach((b) => b.addEventListener('click', () => { st.tap = b.dataset.k; syncInputs(); }));
     const bind = (id, k) => $(id).addEventListener('input', () => { st[k] = parseNum($(id).value) || null; update(); });
-    bind('#pEntry', 'entry'); bind('#pStop', 'stop'); bind('#pTarget', 'target'); bind('#pMargin', 'margin'); bind('#pLev', 'lev');
+    const bindPx = (id, k) => $(id).addEventListener('input', () => { const v = parseNum($(id).value); st[k] = v > 0 ? fromDisp(v) : null; update(); });
+    bindPx('#pEntry', 'entry'); bindPx('#pStop', 'stop'); bindPx('#pTarget', 'target'); bind('#pMargin', 'margin'); bind('#pLev', 'lev');
     $('#pFx').addEventListener('input', () => { const v = parseNum($('#pFx').value); store.setFxRate(v > 0 ? v : null); renderPreview(); renderAttempts(); });
     $('#planSave').addEventListener('click', () => {
       if (validatePlan(plan()).length) return;
@@ -1325,7 +1356,7 @@ initChat({
     S.picking = cb;
     $('#pickHint').hidden = false;
     liveChart.setTap((hit) => {
-      const cs = S.live.candles, off = Math.max(0, cs.length - DISPLAY);
+      const { cs, dispOff: off } = S.dispView;
       const k = off + hit.idx;
       if (k < 0 || k >= cs.length) return;
       const fn = S.picking; stopPick();
@@ -1344,3 +1375,13 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 syncSeg();
 refreshLive();
 setInterval(() => { if (!document.hidden && S.view === 'live' && sheet.hidden) refreshLive(); }, 60_000);
+// LIVE: Kurs und 1-Minuten-Kerzen alle 15 s nachladen (leicht, ohne Neuauswertung)
+async function refreshTick() {
+  if (!S.liveMode || !S.live || FORCE_OFFLINE || document.body.dataset.loading) return;
+  const coin = S.coin;
+  const [a] = await Promise.allSettled([loadLive(coin, '1m', { bars: 100 }), loadFx()]);
+  if (a.status !== 'fulfilled' || !S.liveMode || S.coin !== coin) return;
+  S.tick = { ...a.value, coin };
+  if (!S.picking) renderLive();
+}
+setInterval(() => { if (!document.hidden && S.view === 'live' && sheet.hidden) refreshTick(); }, 15_000);

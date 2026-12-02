@@ -3,12 +3,13 @@ import { IV_MS } from './library.js';
 import { marketOf, MARKETS } from './markets.js';
 
 export const API = 'https://api.hyperliquid.xyz/info';
+const IVX = { ...IV_MS, '1m': 60_000 };
 // Maximalhebel laut Hyperliquid-Endpunkt „meta“ (Stand 01.12.2026); live wird der aktuelle Wert genutzt.
 export const MAX_LEV_FALLBACK = Object.fromEntries(Object.entries(MARKETS).map(([k, m]) => [k, m.maxLev]));
 
 export async function loadLive(coin, interval, { bars = 260, timeoutMs = 8000 } = {}) {
   const now = Date.now();
-  const body = { type: 'candleSnapshot', req: { coin: marketOf(coin).api, interval, startTime: now - bars * IV_MS[interval], endTime: now } };
+  const body = { type: 'candleSnapshot', req: { coin: marketOf(coin).api, interval, startTime: now - bars * IVX[interval], endTime: now } };
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
