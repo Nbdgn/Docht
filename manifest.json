@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Docht – Musteratlas",
   "short_name": "Docht",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Visueller Musteratlas für BTC- und ETH-Perps: aktueller Chart neben ähnlichen historischen Fällen. Lernwerkzeug, keine Wallet-Verbindung.",
   "icons": {
     "16": "icons/icon-16.png",

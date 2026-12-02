@@ -225,12 +225,15 @@ function renderLive() {
 
   const last = cs[cs.length - 1];
   const ch = L.running ? last[4] / lastClosed[4] - 1 : lastClosed[4] / S.closed[S.closed.length - 2][4] - 1;
+  const ivMsL = IV_MS[S.interval];
+  // Prozent bezieht sich auf den Schluss der vorherigen Kerze = Beginn der aktuellen
+  const chSince = fmtHM.format(new Date(L.running ? last[0] : lastClosed[0]));
   $('#liveHead').innerHTML = `
     <div class="ch-title"><b>${marketOf(S.coin).name}</b><span class="muted"> ${marketOf(S.coin).dex ? 'XYZ-Perp' : '-USD Perp'} · ${S.interval}</span></div>
-    <div class="ch-price"><b class="num">${fmtPrice(last[4])}</b><span class="num ${ch >= 0 ? 'pos' : 'neg'}">${fmtPct(ch, 2)}</span></div>`;
+    <div class="ch-price"><b class="num">${fmtPrice(last[4])}</b><span class="num ${ch >= 0 ? 'pos' : 'neg'}" title="Veränderung seit ${chSince}">${fmtPct(ch, 2)}</span><span class="muted ch-since">seit ${chSince}</span></div>`;
   const src = L.source === 'live'
-    ? `<span class="dot live"></span>Hyperliquid · ${esc(contractName(S.coin))} · letzte geschlossene Kerze ${fmtDT.format(new Date(lastClosed[0]))}${L.running ? ' · rechte Kerze läuft noch (blass, zählt nicht)' : ''} · abgerufen ${fmtHM.format(new Date(L.fetchedAt))}`
-    : `<span class="dot off"></span>Offline: mitgelieferte Hyperliquid-Daten (${esc(contractName(S.coin))}), Stand ${fmtDT.format(new Date(L.fetchedAt))}. Letzte Kerze ${fmtDT.format(new Date(lastClosed[0]))}. Live-API nicht erreichbar.`;
+    ? `<span class="dot live"></span>Hyperliquid · ${esc(contractName(S.coin))} · letzte geschlossene Kerze ${fmtDT.format(new Date(lastClosed[0]))}–${fmtHM.format(new Date(lastClosed[0] + ivMsL))} Uhr${L.running ? ` · laufende Kerze seit ${fmtHM.format(new Date(last[0]))} Uhr (blass, zählt nicht)` : ''} · abgerufen ${fmtHM.format(new Date(L.fetchedAt))}`
+    : `<span class="dot off"></span>Offline: mitgelieferte Hyperliquid-Daten (${esc(contractName(S.coin))}), Stand ${fmtDT.format(new Date(L.fetchedAt))}. Letzte Kerze ${fmtDT.format(new Date(lastClosed[0]))}–${fmtHM.format(new Date(lastClosed[0] + ivMsL))} Uhr. Live-API nicht erreichbar.`;
   const open = usMarketOpen();
   const session = marketOf(S.coin).usSession
     ? `<div class="session ${open ? 'open' : ''}">US-Börse ${open ? 'geöffnet' : 'geschlossen'} · reguläre Handelszeit Mo–Fr 15:30–22:00 Uhr (Berlin). Außerhalb davon und am Wochenende läuft der Perp weiter, aber mit deutlich weniger Umsatz.</div>`
@@ -278,7 +281,7 @@ function renderDetect() {
   const el = $('#liveDetect');
   if (!S.dets.length) {
     el.innerHTML = `<div class="card detect none">
-      <div class="det-head"><span class="det-title">Kein Muster erkannt</span><span class="badge muted-b">bis ${fmtHM.format(new Date(S.closed[S.closed.length - 1][0]))}</span></div>
+      <div class="det-head"><span class="det-title">Kein Muster erkannt</span><span class="badge muted-b" title="Ausgewertet bis zum Schluss der letzten abgeschlossenen Kerze">Stand ${fmtHM.format(new Date(S.closed[S.closed.length - 1][0] + IV_MS[S.interval]))}</span></div>
       <ul class="plain">${S.missing.map((m) => `<li>${esc(m.text)}</li>`).join('')}</ul>
       <p class="hint">„Nahe an einer Marke“ ist noch kein Muster. Erst wenn eine der drei Regeln greift, sucht Docht Vergleichsfälle.</p>
     </div>`;

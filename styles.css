@@ -439,3 +439,5 @@ body { min-width: 0; }
 
 .source { flex-wrap: wrap; }
 .session { flex-basis: 100%; margin-left: 13px; }
+
+.ch-since { font-size: 11px; margin-left: -4px; }
